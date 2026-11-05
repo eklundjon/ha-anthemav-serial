@@ -105,6 +105,12 @@
       "vol_min_not_below_max": "Each zone's minimum volume must be below its maximum"
     }
   },
+  "issues": {
+    "foreign_entry": {
+      "title": "Anthem entry from a different integration",
+      "description": "The config entry **{title}** was created by a different custom integration that also uses the `anthemav_serial` domain, such as Anthem Preamp/Receivers (RS232 Serial). This integration can't take it over.\n\nDelete the entry under Settings > Devices & services, then add the Anthem again."
+    }
+  },
   "services": {
     "sync_time": {
       "name": "Sync device clock",

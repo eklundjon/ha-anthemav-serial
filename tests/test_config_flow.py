@@ -571,6 +571,53 @@ async def test_migrate_v1_entry_to_v2(hass, mock_client):
     assert v1_entry.unique_id == f"{MOCK_HOST}:{MOCK_PORT}"
 
 
+def _foreign_entry():
+    """A v1 entry as rsnodgrass/hass-anthemav-serial writes it (same domain)."""
+    return MockConfigEntry(
+        domain=DOMAIN,
+        title="Theater Anthem D2v",
+        data={"port": "/dev/ttyUSB0", "series": "d2v", "name": "Theater Anthem D2v"},
+        unique_id="/dev/ttyUSB0",
+        version=1,
+    )
+
+
+async def test_migrate_refuses_entry_from_other_integration(hass):
+    """A foreign v1 entry fails migration with a repair, not a KeyError."""
+    from homeassistant.config_entries import ConfigEntryState
+    from homeassistant.helpers import issue_registry as ir
+
+    entry = _foreign_entry()
+    entry.add_to_hass(hass)
+    with patch("custom_components.anthemav_serial.AnthemClient") as client_cls:
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    client_cls.assert_not_called()
+    assert entry.state is ConfigEntryState.MIGRATION_ERROR
+    assert entry.version == 1
+    assert entry.data["port"] == "/dev/ttyUSB0"  # left as found
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"foreign_entry_{entry.entry_id}")
+    assert issue is not None
+    assert issue.translation_key == "foreign_entry"
+    assert issue.translation_placeholders == {"title": "Theater Anthem D2v"}
+
+
+async def test_removing_foreign_entry_clears_its_repair(hass):
+    from homeassistant.helpers import issue_registry as ir
+
+    entry = _foreign_entry()
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    issue_id = f"foreign_entry_{entry.entry_id}"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+
 # ── Options flow: trigger control ────────────────────────────────────────────────
 
 async def test_options_disabling_triggers_hands_back(hass, mock_client):
