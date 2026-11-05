@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import importlib
 import logging
 import re
+import urllib.parse
 from typing import Any
 from uuid import uuid4
 
@@ -20,11 +22,13 @@ from homeassistant.helpers import selector
 from .client import AnthemClient
 from .const import (
     CONF_BAUDRATE,
+    CONF_ENCRYPTION_KEY,
     CONF_ID,
     CONF_MODEL,
     CONF_SW_VERSION,
     CONF_URL,
     DEFAULT_BAUDRATE,
+    DEFAULT_ESPHOME_PORT,
     DEFAULT_NAME,
     DOMAIN,
     SELECTABLE_SOURCES,
@@ -86,6 +90,18 @@ def _network_schema(host: str = "", port: int = _DEFAULT_PORT) -> vol.Schema:
     )
 
 
+def _esphome_schema(
+    host: str = "", port: int = DEFAULT_ESPHOME_PORT, key: str = ""
+) -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required(CONF_HOST, default=host): str,
+            vol.Required(CONF_PORT, default=port): int,
+            vol.Optional(CONF_ENCRYPTION_KEY, description={"suggested_value": key}): str,
+        }
+    )
+
+
 def _serial_schema(device: str = _DEFAULT_DEVICE, baudrate: int = DEFAULT_BAUDRATE) -> vol.Schema:
     return vol.Schema(
         {
@@ -104,9 +120,33 @@ def _parse_url(url: str) -> tuple[str, str, int | None, str]:
     for scheme in _NETWORK_SCHEMES:
         prefix = f"{scheme}://"
         if url.startswith(prefix):
-            host, _, port = url[len(prefix):].partition(":")
+            address = url[len(prefix):].partition("?")[0]
+            host, _, port = address.partition(":")
             return scheme, host, (int(port) if port.isdigit() else None), ""
     return "serial", "", None, url
+
+
+def _url_key(url: str) -> str:
+    """The ESPHome encryption key carried in a serialx URL, or ""."""
+    query = urllib.parse.urlparse(url).query
+    return urllib.parse.parse_qs(query).get("key", [""])[0]
+
+
+async def _async_esphome_supported(hass) -> bool:
+    """Return True if serialx's ESPHome transport can load here.
+
+    It needs aioesphomeapi 44.17 or later, which comes with Home Assistant's own
+    ESPHome integration from 2026.5. Requiring it here would fight that
+    integration's pin on older Home Assistant versions, so the option is only
+    offered where it works.
+    """
+    try:
+        await hass.async_add_executor_job(
+            importlib.import_module, "serialx.platforms.serial_esphome"
+        )
+    except ImportError:
+        return False
+    return True
 
 
 def _options_schema(
@@ -159,7 +199,9 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Pick a connection type, then collect its details in a sub-step."""
-        return self.async_show_menu(step_id="user", menu_options=_MENU_OPTIONS)
+        return self.async_show_menu(
+            step_id="user", menu_options=await self._async_menu_options()
+        )
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
@@ -170,7 +212,15 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
         entity history survive moving between e.g. a TCP gateway and an esphome
         serial proxy.
         """
-        return self.async_show_menu(step_id="reconfigure", menu_options=_MENU_OPTIONS)
+        return self.async_show_menu(
+            step_id="reconfigure", menu_options=await self._async_menu_options()
+        )
+
+    async def _async_menu_options(self) -> list[str]:
+        options = list(_MENU_OPTIONS)
+        if not await _async_esphome_supported(self.hass):
+            options.remove("esphome")
+        return options
 
     # ── Per-scheme connection steps (shared by add + reconfigure) ────────────
 
@@ -187,7 +237,27 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_esphome(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        return await self._async_network_step("esphome", user_input)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            host, port = user_input[CONF_HOST], user_input[CONF_PORT]
+            key = user_input.get(CONF_ENCRYPTION_KEY, "").strip()
+            url = f"esphome://{host}:{port}"
+            if key:
+                # The key is base64; a "+" would otherwise decode as a space.
+                url += "?" + urllib.parse.urlencode({"key": key})
+            result = await self._async_probe_and_finish(url, DEFAULT_BAUDRATE, errors)
+            if result is not None:
+                return result
+        else:
+            host, port = self._network_defaults("esphome")
+            key = ""
+            if entry := self._reconfigure_entry():
+                url = entry.data.get(CONF_URL, "")
+                if url.startswith("esphome://"):
+                    key = _url_key(url)
+        return self.async_show_form(
+            step_id="esphome", data_schema=_esphome_schema(host, port, key), errors=errors
+        )
 
     async def _async_network_step(
         self, scheme: str, user_input: dict[str, Any] | None
@@ -228,11 +298,12 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.hass.config_entries.async_get_entry(self.context["entry_id"])
 
     def _network_defaults(self, scheme: str) -> tuple[str, int]:
+        default_port = DEFAULT_ESPHOME_PORT if scheme == "esphome" else _DEFAULT_PORT
         if entry := self._reconfigure_entry():
             kind, host, port, _ = _parse_url(entry.data.get(CONF_URL, ""))
             if kind == scheme:
-                return host, port or _DEFAULT_PORT
-        return "", _DEFAULT_PORT
+                return host, port or default_port
+        return "", default_port
 
     def _serial_defaults(self) -> tuple[str, int]:
         if entry := self._reconfigure_entry():

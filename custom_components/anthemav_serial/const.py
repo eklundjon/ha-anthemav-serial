@@ -11,6 +11,11 @@ CONF_SW_VERSION = "sw_version"
 # (ignored for socket://, rfc2217://, esphome://) but serialx requires it.
 DEFAULT_BAUDRATE = 9600
 
+# esphome:// talks to the ESPHome native API, which listens on 6053.
+DEFAULT_ESPHOME_PORT = 6053
+# The ESPHome device's API encryption key, carried in the URL as serialx's ?key=.
+CONF_ENCRYPTION_KEY = "encryption_key"
+
 # Zone identifiers
 ZONE_MAIN = 1
 ZONE_2 = 2

@@ -39,10 +39,11 @@
       },
       "esphome": {
         "title": "ESPHome serial proxy",
-        "data": { "host": "Host", "port": "Port" },
+        "data": { "host": "Host", "port": "Port", "encryption_key": "Encryption key" },
         "data_description": {
           "host": "IP address or hostname of the ESPHome device",
-          "port": "Port of the ESPHome serial proxy"
+          "port": "The ESPHome API port, normally 6053",
+          "encryption_key": "The device's API encryption key, from its YAML (api: encryption: key:). Leave it empty if the device doesn't use encryption."
         }
       },
       "serial": {
