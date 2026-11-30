@@ -1,0 +1,84 @@
+name: Bug report
+description: Something doesn't work on a processor or receiver this integration supports.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a model that isn't marked Confirmed in the README's Supported Hardware table, use the **Device support report** form instead.
+
+        Please attach a diagnostics download - it's the fastest way to sort out most problems. It holds the processor's identity reply, the raw protocol traffic since the integration connected, and the entity states, but not the gateway's address or the ESPHome key.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. If the front panel showed something different from Home Assistant, say what the panel showed.
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Processor or receiver model
+      placeholder: AVM 50v
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      description: Shown as Firmware on the processor's device page in Home Assistant.
+      placeholder: v3.09
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection type
+      options:
+        - Network serial gateway (TCP socket)
+        - RFC2217 serial server
+        - ESPHome serial proxy
+        - USB or local serial adapter
+    validations:
+      required: true
+  - type: input
+    id: adapter
+    attributes:
+      label: Gateway or adapter model (optional)
+      placeholder: Global Cache iTach IP2SL
+  - type: input
+    id: integration_version
+    attributes:
+      label: Integration version
+      description: In HACS, or in the integration's manifest.json.
+      placeholder: 0.5.0
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      description: Settings → About.
+      placeholder: 2026.11.0
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Settings → Devices & services → Anthem A/V Gen1 Serial, then ⋮ on the entry → Download diagnostics. Drag the file here.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Debug log (optional)
+      description: |
+        Turn on debug logging with this in configuration.yaml, reproduce the problem, and paste the relevant lines from home-assistant.log. The `Sent:` and `Received:` lines are the useful ones.
+
+        ```yaml
+        logger:
+          logs:
+            custom_components.anthemav_serial: debug
+        ```
+      render: shell
