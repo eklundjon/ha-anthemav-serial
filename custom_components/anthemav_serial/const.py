@@ -1,9 +1,13 @@
+import re
 from collections.abc import Mapping
 from typing import Any
 
 DOMAIN = "anthemav_serial"
 
 DEFAULT_NAME = "Anthem AVM50"
+
+# The reply to "?": "<model> v<version> <rest>", e.g. "AVM 50v v2.xx ...".
+IDENTITY_RE = re.compile(r"^(.+?)\s+(v\d+\.\S+)\s+(.+)$")
 CONF_URL = "url"
 CONF_BAUDRATE = "baudrate"
 CONF_ID = "id"

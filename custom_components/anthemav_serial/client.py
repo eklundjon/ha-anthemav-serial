@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import time
+from collections import deque
 from collections.abc import Callable
 
 import serialx
@@ -17,6 +19,11 @@ CONNECTION_ERRORS = (OSError, TimeoutError, serialx.SerialException)
 # bytes (protocol note 10: "allow time for processing"), so a burst of per-entity
 # re-queries on startup / power-on is spaced out rather than fired all at once.
 QUERY_INTERVAL = 0.1
+# Protocol traffic kept for diagnostics: the first lines after start() (every
+# startup query and its reply, i.e. how this model answers) and a rolling window
+# of the most recent ones after that.
+TRAFFIC_STARTUP_LINES = 500
+TRAFFIC_RECENT_LINES = 200
 
 
 class AnthemClient:
@@ -50,6 +57,9 @@ class AnthemClient:
         # Each pending query is a (matcher, future) pair. The first received
         # message for which matcher(message) is True resolves the future.
         self._pending_queries: list[tuple[Callable[[str], bool], asyncio.Future[str]]] = []
+        self._traffic_t0: float | None = None
+        self._traffic_startup: list[str] = []
+        self._traffic_recent: deque[str] = deque(maxlen=TRAFFIC_RECENT_LINES)
 
     def set_handlers(
         self,
@@ -92,6 +102,7 @@ class AnthemClient:
     async def start(self) -> None:
         """Connect and begin listening for unsolicited messages."""
         self._running = True
+        self._traffic_t0 = time.monotonic()
         await self.connect()
         self._listen_task = asyncio.create_task(self._supervise())
         self._query_task = asyncio.create_task(self._drain_queries())
@@ -126,7 +137,21 @@ class AnthemClient:
             self._writer.write((command + "\n").encode())
             await self._writer.drain()
             self.last_command = command
+            self._record(">", command)
             _LOGGER.debug("Sent: %s", command)
+
+    def _record(self, direction: str, line: str) -> None:
+        """Keep a protocol line for diagnostics, as "<seconds since start> <dir> <line>"."""
+        t0 = self._traffic_t0 if self._traffic_t0 is not None else time.monotonic()
+        entry = f"{time.monotonic() - t0:9.3f} {direction} {line}"
+        if len(self._traffic_startup) < TRAFFIC_STARTUP_LINES:
+            self._traffic_startup.append(entry)
+        else:
+            self._traffic_recent.append(entry)
+
+    def traffic(self) -> dict[str, list[str]]:
+        """Recorded protocol lines: ">" sent, "<" received."""
+        return {"startup": list(self._traffic_startup), "recent": list(self._traffic_recent)}
 
     async def query_one(
         self,
@@ -222,6 +247,7 @@ class AnthemClient:
                 message = line.decode().strip()
                 if message:
                     _LOGGER.debug("Received: %s", message)
+                    self._record("<", message)
                     for matcher, fut in list(self._pending_queries):
                         if not fut.done() and matcher(message):
                             fut.set_result(message)
