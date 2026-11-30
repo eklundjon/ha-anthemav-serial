@@ -54,6 +54,29 @@ async def test_subdevices_hang_off_processor(hass, setup_integration):
         assert sub.via_device_id == processor.id, f"{suffix} not linked via processor"
 
 
+async def test_subdevices_link_without_the_deprecated_via_device(
+    hass, config_entry, mock_client, _enable_default_disabled, caplog
+):
+    """Where HA has via_device_id (2026.8+), the sub-devices use it: via_device
+    logs a deprecation warning from 2026.9 and is removed in 2027.8. On older
+    HA there is no warning to look for, and via_device is the only option."""
+    from unittest.mock import AsyncMock, patch
+
+    with (
+        patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
+        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
+    ):
+        await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert "deprecated `via_device`" not in caplog.text
+    processor = _device(hass)
+    assert all(
+        _device(hass, suffix).via_device_id == processor.id
+        for suffix in ("zone1", "zone2", "zone3", "tuner", "headphone")
+    )
+
+
 async def test_entities_land_on_the_right_device(hass, setup_integration):
     cases = {
         f"{MOCK_ID}_zone1": f"{MOCK_ID}_zone1",          # main media_player
