@@ -99,9 +99,15 @@ Platforms:
 
 ### Device topology (device.py)
 
-Entities are grouped into sub-devices hanging off a processor parent via
-`via_device`: **Processor**, **Main**, **Zone 2**, **Zone 3**, **Tuner**,
-**Headphone**. A user can disable an unused zone/feature as a whole.
+Entities are grouped into sub-devices hanging off a processor parent:
+**Processor**, **Main**, **Zone 2**, **Zone 3**, **Tuner**, **Headphone**. A
+user can disable an unused zone/feature as a whole.
+
+The link is `via_device_id`, the processor's registry id (kept on
+`entry.runtime_data`), wherever Home Assistant accepts it in an entity's device
+info (2026.8+). On older versions it's `via_device`, the processor's identifier.
+`via_device` logs a deprecation warning from 2026.9 and is removed in 2027.8,
+but it's the only option on the 2025.2 minimum.
 
 ## Lifecycle / message flow
 
@@ -118,8 +124,9 @@ only if it still equals the old model. It runs before the update listener is
 registered, so it doesn't trigger a reload.
 
 The processor device is registered explicitly, before the platforms: sub-devices
-point `via_device` at it, and the device registry resolves that link only when
-each child is created, never afterwards.
+link to it, and the device registry resolves that link only when each child is
+created, never afterwards. Registering it also yields the registry id that
+`via_device_id` needs.
 
 **Runtime:** the device pushes a status message on any change → `router.dispatch`
 → broadcast → the interested entity updates. State is push-driven; no polling.

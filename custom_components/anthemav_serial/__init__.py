@@ -22,7 +22,7 @@ from .const import (
     is_identity,
     parse_identity,
 )
-from .device import processor_device_info
+from .device import AnthemRuntimeData, processor_device_info
 from .router import MessageRouter
 
 _LOGGER = logging.getLogger(__name__)
@@ -134,14 +134,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = client
     await _async_refresh_identity(hass, entry, client)
     # Register the processor before forwarding platforms. The zone, tuner and
-    # headphone sub-devices all point `via_device` here, and the registry
-    # resolves that link only as each child is created — a parent that shows up
-    # later is never linked retroactively. Platforms are forwarded concurrently,
-    # so leaving the processor to be created as a side effect of whichever
-    # entity happens to carry its device_info first makes the topology a race.
-    dr.async_get(hass).async_get_or_create(
+    # headphone sub-devices all link to it, and the registry resolves that link
+    # only as each child is created — a parent that shows up later is never
+    # linked retroactively. Platforms are forwarded concurrently, so leaving the
+    # processor to be created as a side effect of whichever entity happens to
+    # carry its device_info first makes the topology a race. Its registry id is
+    # what the sub-devices' via_device_id needs.
+    processor = dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id, **processor_device_info(entry)
     )
+    entry.runtime_data = AnthemRuntimeData(processor_device_id=processor.id)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     return True
