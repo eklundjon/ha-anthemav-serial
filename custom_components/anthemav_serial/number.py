@@ -44,6 +44,7 @@ from .const import (
     ZONE_BALANCE_MIN,
     ZONE_BALANCE_STEP,
     ZONE_MAIN,
+    ZONE_OFF_TEXT,
     ZONE_TONE_MAX,
     ZONE_TONE_MIN,
     ZONE_TONE_STEP,
@@ -63,8 +64,6 @@ PARALLEL_UPDATES = 0
 
 # Combined headphone status (HSuVvMw) — carries the volume too.
 _RE_COMBINED = re.compile(r"^HS[0-9c-j]V([+-]\d+\.\d+)M[01]$")
-
-_ZONE_OFF_TEXT = {ZONE_MAIN: "Main Off", ZONE_2: "Zone2 Off", ZONE_3: "Zone3 Off"}
 
 _SPEAKER = "mdi:speaker"
 _TUNE = "mdi:tune-vertical"
@@ -297,7 +296,7 @@ class AnthemZoneTrimNumber(NumberEntity):
         self._attr_available = False  # until the zone reports its value
         # Tolerate the optional space in the no-signal level reply ("P1VF +0.0").
         self._re = re.compile(rf"^{prefix}\s?([+-]?\d+\.\d+)$")
-        self._power_off = frozenset({f"P{zone}P0", _ZONE_OFF_TEXT[zone], "Unit Off"})
+        self._power_off = frozenset({f"P{zone}P0", ZONE_OFF_TEXT[zone], "Unit Off"})
         self._power_on = f"P{zone}P1"
         self._attr_device_info = zone_device_info(entry, zone)
 

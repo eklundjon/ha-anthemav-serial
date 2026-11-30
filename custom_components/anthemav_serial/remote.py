@@ -20,6 +20,7 @@ from .const import (
     ZONE_2,
     ZONE_3,
     ZONE_MAIN,
+    ZONE_OFF_TEXT,
     cmd_power,
     cmd_sleep_timer,
     cmd_tone_controls,
@@ -114,9 +115,7 @@ class AnthemRemoteEntity(RemoteEntity):
         self._attr_unique_id = f"{device_id}_zone{zone}_remote"
         self._attr_is_on: bool | None = None  # until the device reports power
         self._re_power = re.compile(rf"^P{zone}P([01])$")
-        self._off_text = {
-            ZONE_MAIN: "Main Off", ZONE_2: "Zone2 Off", ZONE_3: "Zone3 Off"
-        }[zone]
+        self._off_text = ZONE_OFF_TEXT[zone]
         self._attr_device_info = zone_device_info(entry, zone)
 
     async def async_added_to_hass(self) -> None:

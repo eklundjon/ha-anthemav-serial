@@ -98,6 +98,35 @@ async def test_record_source_unavailable_when_main_off(hass, setup_integration):
     assert hass.states.get(_eid(hass, f"{MOCK_ID}_rec_source")).state == "unavailable"
 
 
+async def test_record_source_options_follow_renames_and_hidden(
+    hass, config_entry, mock_client, _enable_default_disabled
+):
+    """The record output lists Main plus the inputs as renamed, minus hidden ones."""
+    from unittest.mock import AsyncMock, patch
+
+    hass.config_entries.async_update_entry(
+        config_entry, options={"source_0": "PS2", "hidden_sources": ["3"]}
+    )
+    with (
+        patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
+        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
+    ):
+        await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    options = hass.states.get(_eid(hass, f"{MOCK_ID}_rec_source")).attributes["options"]
+    assert options[0] == "Main"
+    assert "PS2" in options
+    assert "CD" not in options
+    assert "Tape" not in options  # source 3, hidden
+
+    mock_client._on_message("P4S1")  # device reports -> entity becomes available
+    await hass.async_block_till_done()
+    mock_client.send.reset_mock()
+    await _select(hass, _eid(hass, f"{MOCK_ID}_rec_source"), "PS2")
+    mock_client.send.assert_called_once_with("P4S0")
+
+
 async def test_record_source_requeries_on_power_on(hass, setup_integration):
     _, mock_client = setup_integration
     mock_client._on_message("Main Off")

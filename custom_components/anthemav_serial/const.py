@@ -1,3 +1,6 @@
+from collections.abc import Mapping
+from typing import Any
+
 DOMAIN = "anthemav_serial"
 
 DEFAULT_NAME = "Anthem AVM50"
@@ -20,6 +23,10 @@ CONF_ENCRYPTION_KEY = "encryption_key"
 ZONE_MAIN = 1
 ZONE_2 = 2
 ZONE_3 = 3
+
+# What a command or query to a powered-off zone returns instead of its normal
+# reply (protocol notes 4-7). The record output answers with the Main text.
+ZONE_OFF_TEXT: dict[int, str] = {ZONE_MAIN: "Main Off", ZONE_2: "Zone2 Off", ZONE_3: "Zone3 Off"}
 
 # Commands
 def cmd_power(zone: int, on: bool) -> str:
@@ -204,6 +211,18 @@ META_SOURCE_KEYS: frozenset[str] = frozenset({"c"})
 SELECTABLE_SOURCES: dict[str, str] = {
     idx: name for idx, name in SOURCES.items() if idx not in META_SOURCE_KEYS
 }
+
+
+def source_labels(options: Mapping[str, Any]) -> dict[str, str]:
+    """Source key -> label for the user-facing pickers: the selectable inputs
+    with the options-flow renames applied and hidden ones left out."""
+    hidden = set(options.get("hidden_sources", []))
+    return {
+        idx: options.get(f"source_{idx}", default_name)
+        for idx, default_name in SELECTABLE_SOURCES.items()
+        if idx not in hidden
+    }
+
 
 VOLUME_MIN = -95.5
 VOLUME_MAX = 31.5

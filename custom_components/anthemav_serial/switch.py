@@ -16,9 +16,8 @@ from .client import AnthemClient
 from .const import (
     CONF_ID,
     DOMAIN,
-    ZONE_2,
-    ZONE_3,
     ZONE_MAIN,
+    ZONE_OFF_TEXT,
     cmd_auto_timers,
     cmd_hp_mute,
     cmd_panel_lock,
@@ -124,8 +123,7 @@ class AnthemToneDefeatSwitch(_AnthemSwitchBase):
         self._attr_is_on: bool | None = None
         self._attr_available = False  # until the zone reports its tone state
         self._re = re.compile(rf"^P{zone}TE([01])$")
-        zone_off = {ZONE_MAIN: "Main Off", ZONE_2: "Zone2 Off", ZONE_3: "Zone3 Off"}[zone]
-        self._power_off = frozenset({f"P{zone}P0", zone_off, "Unit Off"})
+        self._power_off = frozenset({f"P{zone}P0", ZONE_OFF_TEXT[zone], "Unit Off"})
         self._power_on = f"P{zone}P1"
 
     async def _request_state(self) -> None:
@@ -171,7 +169,7 @@ class AnthemPanelLockSwitch(_AnthemSwitchBase, RestoreEntity):
     _attr_entity_registry_enabled_default = False  # rarely used
 
     # Front-panel lock resets to off whenever the unit/main powers off.
-    _POWER_OFF = frozenset({"Unit Off", "Main Off", "P1P0"})
+    _POWER_OFF = frozenset({"Unit Off", ZONE_OFF_TEXT[ZONE_MAIN], "P1P0"})
 
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
