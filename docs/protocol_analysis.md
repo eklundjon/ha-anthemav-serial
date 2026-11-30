@@ -28,8 +28,14 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 
 ## Global device facts (confirmed)
 
-- **No hardware serial number.** `?` returns only `model,Version x.xx,build date`
-  (e.g. `AVM 50v,Version 1.00,...`) — no unit-unique id. (Exp)
+- **No hardware serial number.** `?` returns only model, firmware version and
+  build date, e.g. `AVM 50v v3.09 Aug 21 2012-12:07:09` — no unit-unique id.
+  (Exp)
+- **Identity replies can arrive with junk in front.** A reconfigure probe on a
+  second connection, while the entry's own client was still querying through a
+  gateway that accepts two clients, once read `P1A7AVM 50v v3.09 ...`: a `P1A`
+  status reply run into the identity line. The integration cuts non-blank junk
+  glued in front of a known model family and re-reads `?` at every setup. (Exp)
 - **64-byte incoming buffer** (note 10). Long/parallel queries overflow it; the
   integration staggers and batches per-zone queries. (Doc + Impl)
 - **Zone-off text** (notes 4–7): a command/query to a powered-off path returns
@@ -56,7 +62,7 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 | `St{n}S`/`St{n}C` | Trigger condition table (path/source) | No | Yes | No | Doc |
 | `STF`/`STF?` | Clock format (12/24 hr) | **Yes** | No | ? | **Impl** (queried in options flow) |
 | `STC`/`STC?`, `STD`/`STD?` | Current time / day-of-week | **Yes** | No | ? | **Impl** (set by `sync_time` service) |
-| `SN` | **Rename a source** | **Destructive** — see note | Yes | No | **Exp** ⚠️ querying `SN…?` *renames* the input; never probe live |
+| `SN` | **Rename a source** | **Destructive** — see note | Yes | No | **Exp** (querying `SN…?` *renames* the input; never probe live) |
 | `SVM` | **Master** mute attenuation, all zones+HP (0–30 dB) | No | Yes | No | Doc |
 | `SSB`/`SSB?`, `SSF`/`SSF?`, `SST`/`SST?` | Serial baud / flow / Tx status | **Yes** | No | No | Doc (don't change baud over the live link) |
 | `Sf SU/LU/SI/LI/LF/SC/P` | Save / restore / factory-reset settings | — (actions) | Yes | No | Doc |
@@ -66,8 +72,9 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 | `?` | Identity (model, version, build date) | **Yes** | — | No | **Exp** |
 
 > **`SN` warning:** the `?` form of `SN` is *not* a read — it writes a rename
-> using `?` as the name. Confirmed destructively on the live device. See
-> `reference_anthem_sn_destructive`.
+> using `?` as the name. Confirmed destructively on the live device: a probe of
+> `SN0?`…`SNj?` renamed every input to `?`, and they had to be restored from the
+> front panel. Only send `?` forms the reference documents as queries.
 
 ---
 
@@ -192,6 +199,22 @@ detail/noise `fd/fD/fn/fm`, color space `fS`, RGB `fR`, film mode `fF`, gamma
 
 ---
 
+## Other Gen1 models
+
+The vendor reference covers the AVM 20/30/40/50/50v and Statement D1/D2 line;
+its notes call out features (mostly video) the AVM 20, AVM 30 and D1 lack. None
+of those models has been tested here.
+
+The MRX 300/500/700 receivers have their own Anthem RS-232 document (2011,
+not in this repo). [gwendalg/anthem-serial](https://github.com/gwendalg/anthem-serial)
+drives MRX x00 with the same Gen1 zone commands (`P1P?`, `P1?`,
+`P1S{x}V{vol}M{m}`) over a local port at **115200 baud with XON/XOFF**, not the
+AVM's 9600. So basic zone control very likely carries over; the tuner, trims,
+Zone 3 and the processor settings are unconfirmed. A gateway in front of an MRX
+has to be set to 115200.
+
+---
+
 ## Unsolicited-push summary
 
 **Confirmed push (report-on-change):** per-zone power, source, volume, mute — and
@@ -218,6 +241,7 @@ relevant power-on, rather than assuming a push.
 | Processor | brightness, panel lock, auto-timers, record output, triggers (opt-in), time-sync service | auto-timer *schedules*, serial config, displays, save/restore button, speaker/room config |
 | Video | none (read-only readout was scoped as a separate track) | full `f*` per-source readout (poll-only) |
 
-**Highest-value next targets** (all queryable, so proper stateful entities): the
-**Main surround / processing-mode** selects (`P1E*`), then optionally the Main
-**per-channel** trims (front/center/surround/back) for fine speaker tuning.
+**Next candidates:** compression as a Main control (queryable via `P1C?`, so it
+can be a proper stateful entity), then tuner station set/seek and presets, and
+the processor's auto-timer schedules. Check the last two against the reference
+for query forms before building them.

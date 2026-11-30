@@ -1,133 +1,100 @@
 # Anthem A/V Gen1 Serial
 
-<img src="https://brands.home-assistant.io/anthemav/logo.png" alt="Anthem" width="200">
+<img src="custom_components/anthemav_serial/brand/logo.png" alt="Anthem" width="200">
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
-[![HA Version](https://img.shields.io/badge/Home%20Assistant-2024.1.0+-blue.svg)](https://www.home-assistant.io)
+[![Home Assistant 2025.2+](https://img.shields.io/badge/Home%20Assistant-2025.2%2B-blue.svg)](https://www.home-assistant.io)
+[![Release](https://img.shields.io/github/v/release/eklundjon/ha-anthemav-serial)](https://github.com/eklundjon/ha-anthemav-serial/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A Home Assistant custom integration for controlling **Anthem first-generation A/V receivers and processors** over their RS-232 control port. Connect via a network serial gateway, an ESPHome serial proxy, or a directly-attached USB/serial adapter. Tested on an AVM-50V but should work with D2v and earlier AVM processors and contemporary MRX receivers.
+A Home Assistant integration for Anthem processors and receivers that speak Anthem's first-generation (Gen1) RS-232 protocol: the AVM 20/30/40/50/50v, Statement D1/D2/D2v, and (probably) the MRX x00 receivers. It controls each zone's power, volume, mute, source and sound mode, plus the tuner, headphone output, level and tone trims, and a few processor settings. State is pushed by the device, so nothing polls.
 
-Anthem's newer IP-based receivers are supported by the built-in [`anthemav`](https://www.home-assistant.io/integrations/anthemav/) integration. This integration fills the gap for older models that communicate only via RS-232 serial.
+Newer Anthem models (AVM 60, MRX x10 and later) talk over IP and are covered by Home Assistant's built-in [Anthem A/V Receivers](https://www.home-assistant.io/integrations/anthemav/) integration instead.
 
----
+**You need:**
 
-## Supported Hardware
+- Home Assistant **2025.2** or later.
+- A way to reach the RS-232 port, any one of:
+  - a network serial gateway that exposes the port as a raw TCP socket (e.g. Global Cache iTach IP2SL, Waveshare serial servers),
+  - an RFC 2217 serial server,
+  - an ESPHome device running `serial_proxy` (Home Assistant 2026.5 or later),
+  - a USB/serial adapter on the Home Assistant host.
+- The port's serial settings on the gateway or adapter: **9600 baud, 8N1** for AVM and Statement models. MRX x00 receivers appear to use 115200 (see [Supported hardware](#supported-hardware)).
 
-| Model | Status |
+> **Already using [rsnodgrass/hass-anthemav-serial](https://github.com/rsnodgrass/hass-anthemav-serial)?** It installs to the same `anthemav_serial` domain, so only one of the two can be installed. Remove it first, including its entry under Settings → Devices & services. An entry it leaves behind can't be converted; this integration raises a Repairs item asking you to delete it.
+
+## Supported hardware
+
+**Verified:**
+
+| Model | Firmware | Tested by | Connection |
+|---|---|---|---|
+| AVM 50v | v3.09 (build Aug 21 2012) | @eklundjon, through 0.5.0 (November 2026) | TCP serial gateway |
+
+**Expected to work, not yet tested:**
+
+| Model | Why |
 |---|---|
-| AVM 50v | Confirmed |
-| AVM 20, AVM 30, AVM 40, AVM 50 | Likely compatible — same Gen1 serial protocol |
-| MRX 300, MRX 500, MRX 700 | Likely compatible |
+| AVM 20, AVM 30, AVM 40, AVM 50, Statement D1, Statement D2/D2v | Covered by the same Anthem RS-232 command reference this integration is built from ([docs/protocol_analysis.md](docs/protocol_analysis.md)). The reference notes some features are missing on the AVM 20, AVM 30 and D1, mostly video. |
+| MRX 300, MRX 500, MRX 700 | Anthem documents these separately, but [gwendalg/anthem-serial](https://github.com/gwendalg/anthem-serial) drives them with the same Gen1 commands at **115200 baud** with XON/XOFF. Basic zone control will probably work; the extras (tuner, trims, Zone 3) are unknown. |
 
-If you confirm compatibility with another model, please open an issue.
-
----
-
-## Prerequisites
-
-- A way to reach the receiver's or processor's RS-232 port. Any of:
-  - A **network serial gateway** presenting the port as a raw TCP socket — e.g. [WaveShare Serial Server](https://www.waveshare.com/rs232-485-422-to-poe-eth-b.htm) or [GlobalCache iTach](https://www.globalcache.com/products/itach/)
-  - A device speaking **RFC 2217** (Telnet serial)
-  - An **ESPHome** device running `serial_proxy`, wired to the RS-232 port (Home Assistant 2026.5 or later)
-  - A **directly-attached USB/serial adapter** on the Home Assistant host
-- Home Assistant **2024.1.0** or later
-
-Connection handling is provided by the [`serialx`](https://pypi.org/project/serialx/) library, which is installed automatically.
-
----
+If you try one of these, a [device support report](https://github.com/eklundjon/ha-anthemav-serial/issues/new?template=device_support.yml) is how it moves to the verified table, whether it works or not. Attach a diagnostics download: it carries the device's identity and how it answered every query at startup, which is usually enough to fix problems without the hardware.
 
 ## Installation
 
-### HACS (recommended)
+### Marketplace or HACS
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=eklundjon&repository=ha-anthemav-serial&category=integration)
 
-Click the button above to add this repository to HACS, then **Download** and restart Home Assistant. Or add it manually:
+The button opens this repository in Home Assistant's Marketplace (2026.11 and later) or in HACS (earlier versions). Until it's in the default catalog, add it as a custom repository: `https://github.com/eklundjon/ha-anthemav-serial`, category **Integration**. Then download it.
 
-1. Open HACS in your Home Assistant instance.
-2. Go to **Integrations** → **⋮** → **Custom repositories**.
-3. Add the URL of this repository and select **Integration** as the category.
-4. Search for **Anthem A/V Gen1 Serial** and click **Download**.
-5. Restart Home Assistant.
+- On 2026.11 and later, a first install needs no restart. If an update does, the Marketplace raises a Repairs item.
+- With HACS on earlier versions, restart Home Assistant after downloading.
 
 ### Manual
 
-1. Download or clone this repository.
-2. Copy the `custom_components/anthemav_serial` directory into your Home Assistant `config/custom_components/` directory.
-3. Restart Home Assistant.
-
----
+Copy `custom_components/anthemav_serial` from the [latest release](https://github.com/eklundjon/ha-anthemav-serial/releases) into your configuration's `custom_components/` directory, then restart Home Assistant.
 
 ## Configuration
 
-1. Go to **Settings** → **Devices & Services** → **Add Integration**.
-2. Search for **Anthem A/V Gen1 Serial**.
-3. Pick how Home Assistant should reach the RS-232 port, then fill in that connection's fields.
-4. Home Assistant probes the device and adds the integration if the connection succeeds.
+1. Settings → Devices & services → **Add integration** → **Anthem A/V Gen1 Serial**.
+2. Pick how Home Assistant reaches the RS-232 port, and fill in that connection's fields.
+3. Home Assistant connects, reads the model and firmware, and adds the device. If it can't connect, the form says so and nothing is added.
 
-### Connection type
-
-The first step is a menu; each choice then asks only for the fields it needs:
-
-| Choice | Fields | Use for |
+| Connection | Fields | Use for |
 |---|---|---|
-| **Network socket** | Host, Port | Raw-TCP serial gateways (WaveShare, iTach, …) — builds a `socket://host:port` URL |
-| **RFC 2217** | Host, Port | RFC 2217 (Telnet serial) gateways |
-| **ESPHome** | Host, Port (6053), Encryption key | An ESPHome `serial_proxy`. Offered only on Home Assistant 2026.5 or later, which ships the ESPHome library version it needs. Leave the key empty if the device's API isn't encrypted. |
-| **Local serial** | Device path, Baud rate | A USB/serial adapter on the HA host (e.g. `/dev/ttyUSB0`) |
+| **Network socket** | Host, port | Raw-TCP serial gateways (iTach, Waveshare, ...) |
+| **RFC 2217** | Host, port | RFC 2217 (Telnet serial) servers |
+| **ESPHome** | Host, port (6053), encryption key | An ESPHome `serial_proxy`. Offered only on Home Assistant 2026.5 or later, which ships the ESPHome library it needs. Leave the key empty if the device's API isn't encrypted. |
+| **Local serial** | Device path, baud rate | A USB/serial adapter on the Home Assistant host, e.g. `/dev/ttyUSB0` |
 
-**Baud rate** is asked only for a local serial device (the Anthem Gen1 default is `9600`); the network choices don't need it.
+Only a local serial device asks for the baud rate. For the network choices, set it on the gateway.
 
-### Changing the connection later
-
-Use the integration's **Reconfigure** option (**Settings → Devices & Services →** the Anthem entry **→ ⋮ → Reconfigure**) to change the URL or baud rate — for example when moving from a legacy gateway to an ESPHome proxy. The device and **all entity history are preserved**, because the device identity is a stable internal id rather than the connection address.
-
-> **Upgrading from an older version:** entries created with the old host/port fields are migrated automatically to a `socket://host:port` URL on first start. Existing entities and history are kept.
-
-Entities are organized into sub-devices under one processor device — **Main**, **Zone 2**, **Zone 3**, **Tuner**, and **Headphone** — plus processor-wide controls, so an unused zone or feature can be disabled in one place. See [Entities](#entities).
-
----
+To move to a different gateway or connection type later, use **Reconfigure** on the integration's entry. The device, its entities and their history stay, because the device's identity is an internal id rather than the connection address. Entries from 0.4.0 and earlier, which stored a host and port, convert to a `socket://` connection on their own.
 
 ## Entities
 
-Entities are grouped into sub-devices hanging off a single **processor** device: **Main**, **Zone 2**, **Zone 3**, **Tuner**, and **Headphone**. This keeps each device page focused and lets you disable an unused zone or feature in one place.
+Entities hang off sub-devices of one processor device: **Main**, **Zone 2**, **Zone 3**, **Tuner** and **Headphone**. An unused zone or feature can be disabled as a whole from its device page.
 
-State is **push-driven** — the device reports changes immediately, so the integration doesn't poll. Entities that reflect device state start **unavailable** until the first status message arrives, and zone-scoped entities go unavailable again while their zone is off.
+Entities that reflect device state are unavailable until the device first reports. A zone's trims, its tone switch and the record output go unavailable again while the zone is off, because the device answers queries to an off zone with "Main Off" (or "Zone2 Off", ...) instead of a value. Some entities are disabled by default, marked below.
 
-Some entities are **disabled by default** (noted below); enable them from the entity page if you want them. Triggers are opt-in via an [option](#triggers).
+### Zones (media players)
 
-### Zone media players — Main, Zone 2, Zone 3
+Main, Zone 2 and Zone 3 are each a `media_player`: power, volume (set and step), mute, source, and sound mode (Main only).
 
-Each zone is a `media_player`:
+Main also exposes the decoder and processing status as read-only attributes, for automations and templates. Zones 2 and 3 expose a subset.
 
-| Feature | Details |
+| Attribute | Meaning |
 |---|---|
-| Power | Turn on / turn off |
-| Volume | Set level (scaled to the configured min/max range) + step up/down |
-| Mute | Mute / unmute |
-| Source | Select from the configured source list |
-| Sound mode | Listening / processing mode — **Main zone only** |
-
-#### Extra state attributes
-
-The Main zone exposes read-only DSP/decoder status as attributes (Zones 2/3 expose a subset), useful in automations and templates. Adjustable trims are separate `number` entities (see [Numbers](#numbers-db-trims)).
-
-| Attribute | Description |
-|---|---|
-| `decoder`, `decoder_flags`, `source_type` | Active decoder / input flags / signal type |
-| `audio_fx`, `dolby_*_fx`, `dts_*_fx`, … | Active listening / effect modes per signal type |
-| `compression` | Dynamic-range compression setting |
-| `tone_bypass` | Tone-control bypass state |
-| `processing_mode` | Free-text processing-mode string |
+| `decoder`, `decoder_flags`, `source_type` | Active decoder, input flags, signal type |
+| `audio_fx`, `dolby_*_fx`, `dts_*_fx`, ... | Active listening and effect modes per signal type |
+| `compression` | Dynamic-range compression |
+| `tone_bypass` | Tone-control bypass |
+| `processing_mode` | Processing-mode text |
 
 ### Tuner
 
-The **Tuner** represents the built-in AM/FM tuner:
-
-- State is **On** when at least one zone has the tuner selected, **Idle** otherwise.
-- The current frequency shows as `media_title` (e.g. `FM 91.7 MHz`).
-- **Next track** / **Previous track** seek stations.
+The tuner is a `media_player` too. It's **on** while any zone has the tuner selected, and **idle** otherwise. The frequency shows as the media title (e.g. `FM 91.7 MHz`), and next/previous track seek stations.
 
 ### Switches
 
@@ -135,45 +102,41 @@ The **Tuner** represents the built-in AM/FM tuner:
 |---|---|---|
 | Tone defeat | Main | On = tone controls bypassed |
 | Headphone mute | Headphone | |
-| Front panel lock | Processor | *Disabled by default* |
-| Auto on/off timers | Processor | Master enable for the unit's timers. *Disabled by default* |
-| Trigger 1 / 2 / 3 | Processor | Only created when [trigger control](#triggers) is enabled |
+| Front panel lock | Processor | Disabled by default |
+| Auto on/off timers | Processor | Master enable for the unit's timers. Disabled by default |
+| Trigger 1 / 2 / 3 | Processor | Only with the trigger control [option](#options) on |
 
 ### Selects
 
 | Select | Device | Notes |
 |---|---|---|
-| Tuner mode | Tuner | Stereo / Hi-blend / Mono |
-| Front panel brightness | Processor | Off / Low / Medium / High |
-| Record output | Processor | Record-zone source (inputs + "Main"). *Disabled by default* |
+| Tuner mode | Tuner | Stereo, Hi-blend, Mono |
+| Front panel brightness | Processor | Off, Low, Medium, High |
+| Record output | Processor | The record zone's source: an input, or Main. Disabled by default |
 
-### Numbers (dB trims)
-
-Adjustable level and tone trims, all in dB:
+### Numbers (trims, in dB)
 
 | Device | Numbers |
 |---|---|
-| Headphone | Volume, Bass, Treble, Balance |
-| Main | Bass, Treble, Balance (master); Front / Center / Surround / Back / Sub / LFE **level**; per-channel Bass / Treble / Balance (*disabled by default*) |
-| Zone 2, Zone 3 | Bass, Treble, Balance |
+| Main | Bass, treble, balance; front, center, surround, back, sub and LFE level; per-channel bass, treble and balance (disabled by default) |
+| Zone 2, Zone 3 | Bass, treble, balance |
+| Headphone | Volume, bass, treble, balance |
 
-Main and Zone 2/3 trims are unavailable while their zone is off; headphone trims are always available (the headphone output is independent of zone power).
+Headphone trims stay available with every zone off: the headphone output doesn't depend on zone power.
 
-### Remotes — Main, Zone 2, Zone 3
+### Remotes
 
-Each zone also has a `remote` entity for custom remote-control cards, **disabled by default** (its on/off duplicates the zone's power). Drive it with `remote.send_command`:
+Main, Zone 2 and Zone 3 each have a `remote` entity for remote-control cards, disabled by default because its on/off duplicates the zone's power. Send it commands with `remote.send_command`:
 
 | Command | Action |
 |---|---|
-| `volume_up` / `volume_down` | One volume step (use `num_repeats` for larger jumps) |
+| `volume_up`, `volume_down` | One volume step (`num_repeats` for more) |
 | `mute_toggle` | Toggle mute |
-| `source_seek_up` / `source_seek_down` | Step through sources |
-| `power_on` / `power_off` | Zone power |
-| `bypass` / `enable` | Tone controls — bypass or enable |
-| `sleep_off` / `sleep_30` / `sleep_60` / `sleep_90` | Sleep timer (minutes) |
+| `source_seek_up`, `source_seek_down` | Step through sources |
+| `power_on`, `power_off` | Zone power |
+| `bypass`, `enable` | Bypass or enable the tone controls |
+| `sleep_off`, `sleep_30`, `sleep_60`, `sleep_90` | Sleep timer, in minutes |
 | `source_<key>` | Select a source by its protocol key, e.g. `source_5` for DVD1 |
-
-`remote.turn_on` / `remote.turn_off` map to zone power, and the toggle reflects real zone power.
 
 ```yaml
 action: remote.send_command
@@ -184,88 +147,70 @@ data:
   num_repeats: 3
 ```
 
----
-
 ## Options
 
-Open the integration's **Configure** dialog to adjust the following settings.
+The integration's **Configure** dialog has:
 
-### Sources
+- **Sources:** rename any of the 17 inputs to match your equipment, and hide the ones you don't use from source lists and voice assistants.
+- **Volume limits per zone:** by default the full range, −95.5 dB to +31.5 dB, maps to Home Assistant's 0-100% slider. Narrow it per zone so the slider covers the range you actually use.
+- **Clock format:** 12- or 24-hour front-panel clock. The first time you open the dialog it's read from the device.
+- **Trigger control:** exposes the three 12 V trigger outputs as switches. This puts the triggers under RS-232 control and detaches them from their built-in condition table, so it's off by default. Turning it off hands them back.
 
-Each of the AVM50's 18 input sources can be:
-
-- **Renamed** — give inputs friendly names that match your actual equipment.
-- **Hidden** — remove unused inputs from the source list shown in the UI and voice assistants.
-
-### Per-zone volume limits
-
-By default, the full hardware volume range (−95.5 dB to +31.5 dB) is mapped to the 0–100% slider in Home Assistant. If your setup never uses the extremes, you can narrow the range per zone so the slider covers a more useful window.
-
-| Setting | Default |
-|---|---|
-| Main zone minimum | −95.5 dB |
-| Main zone maximum | +31.5 dB |
-| Zone 2 minimum | −95.5 dB |
-| Zone 2 maximum | +31.5 dB |
-| Zone 3 minimum | −95.5 dB |
-| Zone 3 maximum | +31.5 dB |
-
-### Clock display format
-
-Controls whether the AVM50's front-panel clock shows **12-hour** or **24-hour** time. This setting is read from the device when you first open the options dialog, so the default reflects whatever the device is currently set to.
-
-### Triggers
-
-Enable **trigger control** to expose the unit's three 12 V trigger outputs as switches. Doing so takes the triggers under RS-232 control (detaching them from their built-in condition table), so it's off by default and gated behind this option rather than the entity list — turning it off hands the triggers back to their internal control. When enabled, `Trigger 1`/`2`/`3` switches appear on the processor device.
-
----
-
-## Actions (Services)
+## Actions
 
 ### `anthemav_serial.sync_time`
 
-Sets the AVM50's internal clock (day of week, time, and 12/24-hour display format) to match the current time on the Home Assistant host.
-
-This action takes no parameters. The 12/24-hour format is taken from the **Clock display format** option.
-
-#### Example — sync at midnight every day
+Sets the processor's clock (day, time and 12/24-hour format) to Home Assistant's current time. It takes no fields, uses each entry's clock-format option, and syncs every loaded Anthem. For example, once a day:
 
 ```yaml
 automation:
   - alias: "Sync Anthem clock"
-    trigger:
-      - platform: time
-        at: "00:00:00"
-    action:
+    triggers:
+      - trigger: time
+        at: "03:00:00"
+    actions:
       - action: anthemav_serial.sync_time
 ```
 
----
+## Troubleshooting
 
-## Known Limitations
+- **Diagnostics:** Settings → Devices & services → Anthem A/V Gen1 Serial, then ⋮ on the entry → **Download diagnostics**. It holds the identity reply, the raw protocol traffic since connecting, and entity states, without the gateway address or ESPHome key.
+- **Debug log:** the `Sent:` and `Received:` lines show the conversation with the device.
 
-- **Zones 2 and 3** support fewer DSP attributes and trims than the main zone — this reflects hardware capability (they're downmix stereo), not a software limitation.
-- Volume commands for **Zones 2 and 3** use 1.25 dB steps; the main zone uses 0.5 dB steps.
-- A few write-only controls (front-panel brightness, panel lock, triggers) have no device query, so Home Assistant restores their last value across restarts rather than reading them back.
-- The Gen1 protocol exposes no hardware serial number, so the integration cannot auto-detect a duplicate device — adding the same unit twice creates two entries.
+  ```yaml
+  logger:
+    logs:
+      custom_components.anthemav_serial: debug
+  ```
 
----
+- **Bugs:** use the [bug report form](https://github.com/eklundjon/ha-anthemav-serial/issues/new?template=bug_report.yml) and attach the diagnostics file.
+
+## Known limitations
+
+- Zones 2 and 3 have fewer attributes and trims than Main. They're stereo downmix zones, so that's the hardware.
+- Zone 2 and 3 volume moves in 1.25 dB steps; Main moves in 0.5 dB.
+- Front panel brightness, panel lock and triggers can't be queried. Home Assistant restores their last value after a restart instead of reading it back.
+- Gen1 reports no serial number, so adding the same unit twice isn't detected and creates two entries.
+
+## Related projects
+
+- [Anthem A/V Receivers](https://www.home-assistant.io/integrations/anthemav/), built into Home Assistant: the IP-connected models (AVM 60, MRX x10 and later).
+- [rsnodgrass/hass-anthemav-serial](https://github.com/rsnodgrass/hass-anthemav-serial): another Gen1 serial integration, built on the python-anthemav-serial library. It uses the same domain, so it can't be installed alongside this one (see the note at the top).
+- [gwendalg/anthem-serial](https://github.com/gwendalg/anthem-serial): MRX x00 over a local serial port, under its own `anthem_serial` domain.
 
 ## Contributing
 
-Bug reports and pull requests are welcome. Please open an issue first for anything beyond a small fix.
+Bug reports, device reports and pull requests are welcome. Open an issue before anything larger than a small fix.
 
-See [docs/architecture.md](docs/architecture.md) for how the integration is put together (the client, the message/connection router, and the dispatcher model) and [docs/protocol_analysis.md](docs/protocol_analysis.md) for the RS-232 command reference.
-
-When submitting a pull request, run the test suite locally before opening it:
+[docs/architecture.md](docs/architecture.md) covers how the integration is put together, and [docs/protocol_analysis.md](docs/protocol_analysis.md) the RS-232 commands and what's been confirmed on a real device. The `scripts/` probes talk to a live device. They take its address from `ANTHEM_HOST` and `ANTHEM_PORT`, and some change settings, so read one before running it.
 
 ```bash
-pip install -r requirements_test.txt
-pytest tests/ -v
+python -m venv .venv
+.venv/bin/pip install -r requirements_test.txt
+.venv/bin/ruff check .
+.venv/bin/pytest
 ```
-
----
 
 ## License
 
-MIT
+[MIT](LICENSE)
