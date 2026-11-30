@@ -1,12 +1,16 @@
 # Test dependencies for the Anthem A/V serial integration.
 #
 # PHACC pins the exact Home Assistant version it was built against. CI pins a
-# specific PHACC per matrix job — the declared minimum and the latest — so this
-# file leaves it unpinned, which locally pulls the latest for a quick dev loop:
+# specific PHACC (and thus HA) per matrix job: the 2025.2 floor in
+# .github/workflows/test.yaml, and the latest in requirements_ha_latest.txt.
+# This file leaves it unpinned, which locally pulls the latest. Recent PHACC
+# releases need Python 3.14.
 #
 #     python -m venv .venv
-#     .venv/bin/pip install -r requirements.test.txt
+#     .venv/bin/pip install -r requirements_test.txt
 #     .venv/bin/python -m pytest
+#
+pytest
 #
 pytest
 pytest-asyncio
