@@ -4,9 +4,15 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import serialx
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.anthemav_serial.config_flow import (
+    _async_esphome_supported,
+    _parse_url,
+    _url_key,
+)
 from custom_components.anthemav_serial.const import (
     DEFAULT_BAUDRATE,
     DOMAIN,
@@ -25,6 +31,17 @@ from tests.conftest import (
 )
 
 # ── Config flow (user step) ────────────────────────────────────────────────────
+
+@pytest.fixture(autouse=True)
+def esphome_supported():
+    """Offer the ESPHome option. Whether it's offered depends on the
+    aioesphomeapi installed with Home Assistant, which tests don't control."""
+    with patch(
+        "custom_components.anthemav_serial.config_flow._async_esphome_supported",
+        AsyncMock(return_value=True),
+    ) as supported:
+        yield supported
+
 
 def _probe_client(identity=MOCK_IDENTITY, start_error=None):
     client = MagicMock()
@@ -79,6 +96,79 @@ async def test_user_step_shows_menu(hass):
     assert set(result["menu_options"]) == {"socket", "rfc2217", "esphome", "serial"}
 
 
+async def test_esphome_is_hidden_where_it_cannot_load(hass, esphome_supported):
+    esphome_supported.return_value = False
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert set(result["menu_options"]) == {"socket", "rfc2217", "serial"}
+
+
+async def test_reconfigure_hides_esphome_where_it_cannot_load(
+    hass, config_entry, esphome_supported
+):
+    esphome_supported.return_value = False
+    result = await config_entry.start_reconfigure_flow(hass)
+    assert set(result["menu_options"]) == {"socket", "rfc2217", "serial"}
+
+
+@pytest.mark.parametrize(("error", "expected"), [(None, True), (ImportError, False)])
+async def test_esphome_support_follows_whether_serialx_can_load_it(hass, error, expected):
+    # The module-level import is the real function; the autouse fixture only
+    # replaces the name the flow looks up.
+    with patch(
+        "custom_components.anthemav_serial.config_flow.importlib.import_module",
+        side_effect=error,
+    ) as import_module:
+        assert await _async_esphome_supported(hass) is expected
+    import_module.assert_called_once_with("serialx.platforms.serial_esphome")
+
+
+async def test_esphome_defaults_to_the_api_port(hass):
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await _pick(hass, result["flow_id"], "esphome")
+    defaults = {
+        str(k): k.default() for k in result["data_schema"].schema if callable(k.default)
+    }
+    assert defaults == {"host": "", "port": 6053}
+
+
+async def test_esphome_without_key_builds_bare_url(hass):
+    result = await _add_via(
+        hass, "esphome", {"host": "proxy.local", "port": 6053}, _probe_client()
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert result["data"]["url"] == "esphome://proxy.local:6053"
+
+
+async def test_esphome_encryption_key_goes_in_the_url(hass):
+    key = "AbC+/dEf123="
+    result = await _add_via(
+        hass,
+        "esphome",
+        {"host": "proxy.local", "port": 6053, "encryption_key": f" {key} "},
+        _probe_client(),
+    )
+    url = result["data"]["url"]
+    # Encoded, so serialx's query parsing gets the key back intact.
+    assert url == "esphome://proxy.local:6053?key=AbC%2B%2FdEf123%3D"
+    assert _url_key(url) == key
+    assert _parse_url(url) == ("esphome", "proxy.local", 6053, "")
+
+
+async def test_reconfigure_esphome_keeps_the_encryption_key(hass):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={**ENTRY_DATA, "url": "esphome://proxy.local:6053?key=AbC%2B%3D"},
+        version=2,
+    )
+    entry.add_to_hass(hass)
+    result = await entry.start_reconfigure_flow(hass)
+    result = await _pick(hass, result["flow_id"], "esphome")
+    fields = {str(k): k for k in result["data_schema"].schema}
+    assert fields["host"].default() == "proxy.local"
+    assert fields["port"].default() == 6053
+    assert fields["encryption_key"].description["suggested_value"] == "AbC+="
+
+
 async def test_socket_step_creates_entry(hass):
     result = await _add_via(hass, "socket", {"host": MOCK_HOST, "port": MOCK_PORT}, _probe_client())
     assert result["type"] == FlowResultType.CREATE_ENTRY
@@ -107,6 +197,8 @@ async def test_socket_step_falls_back_to_default_name(hass):
     [
         (OSError, "cannot_connect"),
         (TimeoutError, "cannot_connect"),
+        # serialx's esphome:// transport raises this, and it isn't an OSError.
+        (serialx.SerialException("Error connecting"), "cannot_connect"),
         (RuntimeError("boom"), "unknown"),
     ],
 )
@@ -142,11 +234,10 @@ async def test_user_step_allows_multiple_entries(hass, config_entry):
 
 
 def test_parse_url_splits_known_schemes():
-    from custom_components.anthemav_serial.config_flow import _parse_url
-
     assert _parse_url("socket://1.2.3.4:9999") == ("socket", "1.2.3.4", 9999, "")
     assert _parse_url("rfc2217://gw:5") == ("rfc2217", "gw", 5, "")
     assert _parse_url("esphome://host:6053") == ("esphome", "host", 6053, "")
+    assert _parse_url("esphome://host:6053?key=abc") == ("esphome", "host", 6053, "")
     assert _parse_url("/dev/ttyUSB0") == ("serial", "", None, "/dev/ttyUSB0")
 
 
@@ -481,6 +572,53 @@ async def test_migrate_v1_entry_to_v2(hass, mock_client):
     assert v1_entry.data["baudrate"] == 9600
     assert "host" not in v1_entry.data and "port" not in v1_entry.data
     assert v1_entry.unique_id == f"{MOCK_HOST}:{MOCK_PORT}"
+
+
+def _foreign_entry():
+    """A v1 entry as rsnodgrass/hass-anthemav-serial writes it (same domain)."""
+    return MockConfigEntry(
+        domain=DOMAIN,
+        title="Theater Anthem D2v",
+        data={"port": "/dev/ttyUSB0", "series": "d2v", "name": "Theater Anthem D2v"},
+        unique_id="/dev/ttyUSB0",
+        version=1,
+    )
+
+
+async def test_migrate_refuses_entry_from_other_integration(hass):
+    """A foreign v1 entry fails migration with a repair, not a KeyError."""
+    from homeassistant.config_entries import ConfigEntryState
+    from homeassistant.helpers import issue_registry as ir
+
+    entry = _foreign_entry()
+    entry.add_to_hass(hass)
+    with patch("custom_components.anthemav_serial.AnthemClient") as client_cls:
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    client_cls.assert_not_called()
+    assert entry.state is ConfigEntryState.MIGRATION_ERROR
+    assert entry.version == 1
+    assert entry.data["port"] == "/dev/ttyUSB0"  # left as found
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"foreign_entry_{entry.entry_id}")
+    assert issue is not None
+    assert issue.translation_key == "foreign_entry"
+    assert issue.translation_placeholders == {"title": "Theater Anthem D2v"}
+
+
+async def test_removing_foreign_entry_clears_its_repair(hass):
+    from homeassistant.helpers import issue_registry as ir
+
+    entry = _foreign_entry()
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    issue_id = f"foreign_entry_{entry.entry_id}"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
 
 
 # ── Options flow: trigger control ────────────────────────────────────────────────

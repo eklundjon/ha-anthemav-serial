@@ -5,6 +5,7 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import serialx
 
 from custom_components.anthemav_serial.client import AnthemClient
 
@@ -286,12 +287,20 @@ async def test_stop_sets_running_false():
     assert not client._running
 
 
-async def test_stop_survives_peer_closed_socket():
+@pytest.mark.parametrize(
+    "error",
+    [
+        OSError("socket closed by peer"),
+        # The esphome:// transport's close cause; not an OSError.
+        serialx.SerialException("ESPHome API connection closed"),
+    ],
+)
+async def test_stop_survives_peer_closed_socket(error):
     """wait_closed() re-raises the close cause (e.g. a single-client gateway
     dropping us); stop() must swallow it rather than surface a false error."""
     reader, writer = _make_stream(lines=[b""])
     client = await _connected_client(reader, writer)
-    writer.wait_closed = AsyncMock(side_effect=OSError("socket closed by peer"))
+    writer.wait_closed = AsyncMock(side_effect=error)
     client._running = True
     client._listen_task = asyncio.create_task(client._listen())
     await client.stop()  # must not raise

@@ -6,10 +6,11 @@ from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
-from .client import AnthemClient
+from .client import CONNECTION_ERRORS, AnthemClient
 from .const import (
     CONF_BAUDRATE,
     CONF_ID,
@@ -67,6 +68,28 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     devices and entity history survive the upgrade — only fresh installs
     get a random uuid.
     """
+    if entry.version == 1 and CONF_HOST not in entry.data:
+        # Another custom integration installs to the same anthemav_serial domain
+        # (rsnodgrass/hass-anthemav-serial, whose v1 entries hold a serial
+        # `port` and a `series`). Its entries can't be converted, so explain
+        # instead of failing with a KeyError.
+        _LOGGER.error(
+            "Config entry '%s' was created by a different integration that uses the "
+            "%s domain; delete it and add the Anthem again",
+            entry.title,
+            DOMAIN,
+        )
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            _foreign_entry_issue_id(entry),
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key="foreign_entry",
+            translation_placeholders={"title": entry.title},
+        )
+        return False
+
     if entry.version == 1:
         host = entry.data[CONF_HOST]
         port = entry.data[CONF_PORT]
@@ -96,7 +119,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     client.set_handlers(router.dispatch, router.connection_lost, router.connection_restored)
     try:
         await client.start()
-    except (OSError, TimeoutError) as err:
+    except CONNECTION_ERRORS as err:
         # A transient connect failure (e.g. the gateway briefly unreachable,
         # "No route to host", or a connect timeout) should not permanently fail
         # the entry. Raise ConfigEntryNotReady so HA retries with backoff
@@ -129,3 +152,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         client: AnthemClient = hass.data[DOMAIN].pop(entry.entry_id)
         await client.stop()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Drop the foreign-entry repair once the user deletes that entry."""
+    ir.async_delete_issue(hass, DOMAIN, _foreign_entry_issue_id(entry))
+
+
+def _foreign_entry_issue_id(entry: ConfigEntry) -> str:
+    return f"foreign_entry_{entry.entry_id}"

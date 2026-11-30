@@ -8,6 +8,11 @@ _LOGGER = logging.getLogger(__name__)
 
 CONNECT_TIMEOUT = 10
 RECONNECT_DELAY = 5
+
+# What a failed or broken connection raises. Socket, RFC2217 and local serial
+# transports raise OSError, but serialx's esphome:// transport translates
+# aioesphomeapi's errors into serialx.SerialException, which is not an OSError.
+CONNECTION_ERRORS = (OSError, TimeoutError, serialx.SerialException)
 # Seconds between paced state queries. The device's incoming buffer is only 64
 # bytes (protocol note 10: "allow time for processing"), so a burst of per-entity
 # re-queries on startup / power-on is spaced out rather than fired all at once.
@@ -105,7 +110,7 @@ class AnthemClient:
             self._writer.close()
             try:
                 await self._writer.wait_closed()
-            except OSError as err:
+            except CONNECTION_ERRORS as err:
                 # Teardown is best-effort: wait_closed() re-raises whatever
                 # closed the transport (e.g. "socket closed by peer" when a
                 # single-client serial gateway drops us). Not a failure to act on.

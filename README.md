@@ -29,7 +29,7 @@ If you confirm compatibility with another model, please open an issue.
 - A way to reach the receiver's or processor's RS-232 port. Any of:
   - A **network serial gateway** presenting the port as a raw TCP socket — e.g. [WaveShare Serial Server](https://www.waveshare.com/rs232-485-422-to-poe-eth-b.htm) or [GlobalCache iTach](https://www.globalcache.com/products/itach/)
   - A device speaking **RFC 2217** (Telnet serial)
-  - An **ESPHome** node exposing a UART serial bridge
+  - An **ESPHome** device running `serial_proxy`, wired to the RS-232 port (Home Assistant 2026.5 or later)
   - A **directly-attached USB/serial adapter** on the Home Assistant host
 - Home Assistant **2024.1.0** or later
 
@@ -74,7 +74,7 @@ The first step is a menu; each choice then asks only for the fields it needs:
 |---|---|---|
 | **Network socket** | Host, Port | Raw-TCP serial gateways (WaveShare, iTach, …) — builds a `socket://host:port` URL |
 | **RFC 2217** | Host, Port | RFC 2217 (Telnet serial) gateways |
-| **ESPHome** | Host, Port | ESPHome UART serial bridge |
+| **ESPHome** | Host, Port (6053), Encryption key | An ESPHome `serial_proxy`. Offered only on Home Assistant 2026.5 or later, which ships the ESPHome library version it needs. Leave the key empty if the device's API isn't encrypted. |
 | **Local serial** | Device path, Baud rate | A USB/serial adapter on the HA host (e.g. `/dev/ttyUSB0`) |
 
 **Baud rate** is asked only for a local serial device (the Anthem Gen1 default is `9600`); the network choices don't need it.
