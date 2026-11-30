@@ -42,9 +42,13 @@ Owns the serial/TCP transport via [serialx](https://pypi.org/project/serialx/)
 device path).
 
 - **Lifecycle:** `start()` connects and launches two background tasks —
-  `_supervise` (read loop + reconnect-with-backoff) and `_drain_queries` (the
-  paced query pump). `stop()` cancels both and closes the transport.
-- **Reading:** `_listen` reads a line at a time, resolves any pending
+  `_supervise` (read loop + reconnect, waiting 5 s and doubling to a 60 s cap)
+  and `_drain_queries` (the paced query pump). `stop()` cancels both and closes
+  the transport; after that `send()` refuses to reopen it.
+- **Logging:** everything logs `display_url`, which hides an `esphome://` URL's
+  `?key=`. Only `connect()` uses the real URL.
+- **Reading:** `_listen` reads a line at a time (bytes that aren't valid
+  UTF-8 are replaced, so line noise doesn't drop the connection), resolves any pending
   `query_one` futures, and calls the message handler. It re-raises
   `CancelledError` so the task dies cleanly on shutdown.
 - **Writing:** `send()` is serialized by a lock. `request_query()` enqueues a

@@ -65,6 +65,7 @@ def mock_client():
     """A MagicMock that looks like an AnthemClient."""
     client = MagicMock()
     client.url = MOCK_URL
+    client.display_url = MOCK_URL
     client.baudrate = MOCK_BAUDRATE
     client.last_command = ""
     client.connected = True

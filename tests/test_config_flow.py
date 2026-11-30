@@ -16,6 +16,7 @@ from custom_components.anthemav_serial.config_flow import (
 from custom_components.anthemav_serial.const import (
     DEFAULT_BAUDRATE,
     DOMAIN,
+    TRIGGER_HANDBACK,
     VOLUME_MAX,
     VOLUME_MIN,
 )
@@ -495,6 +496,75 @@ async def test_options_flow_falls_back_to_12hr_on_query_timeout(
 
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert config_entry.options["time_format_24hr"] is False
+
+
+async def test_options_flow_skips_the_clock_query_while_disconnected(
+    hass, setup_integration
+):
+    """A loaded entry whose gateway is down: don't wait out a connect timeout."""
+    config_entry, mock_client = setup_integration
+    mock_client.connected = False
+    mock_client.query_one = AsyncMock(side_effect=OSError("down"))
+
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+
+    assert result["type"] == FlowResultType.FORM
+    mock_client.query_one.assert_not_called()
+
+
+async def test_options_flow_survives_a_failed_clock_query(hass, setup_integration):
+    config_entry, mock_client = setup_integration
+    mock_client.query_one = AsyncMock(side_effect=serialx.SerialException("proxy gone"))
+
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+
+    assert result["type"] == FlowResultType.FORM
+
+
+async def test_options_turning_triggers_off_while_disconnected(hass, mock_client, caplog):
+    """The trigger handback can't be sent; the option still turns off."""
+    from unittest.mock import patch
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, title=MOCK_MODEL, data=ENTRY_DATA,
+        options={"trigger_control": True, "time_format_24hr": False},
+        unique_id=MOCK_ID, version=2,
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
+        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        # Only the handback fails, so the reload that follows can still send.
+        async def send(command):
+            if command == TRIGGER_HANDBACK:
+                raise OSError("down")
+
+        mock_client.send = AsyncMock(side_effect=send)
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            user_input={**dict(entry.options), "trigger_control": False},
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options["trigger_control"] is False
+    assert "Could not hand the triggers back" in caplog.text
+
+
+def test_esphome_key_is_a_password_field():
+    from homeassistant.helpers import selector
+
+    from custom_components.anthemav_serial.config_flow import _esphome_schema
+
+    key_field = next(
+        v for k, v in _esphome_schema().schema.items() if str(k) == "encryption_key"
+    )
+    assert isinstance(key_field, selector.TextSelector)
+    assert key_field.config["type"] == selector.TextSelectorType.PASSWORD
 
 
 async def test_options_flow_opens_when_entry_not_set_up(hass, config_entry):

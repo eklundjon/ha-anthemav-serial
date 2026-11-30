@@ -400,3 +400,83 @@ async def test_traffic_keeps_startup_then_a_rolling_recent_window():
     assert traffic["recent"][-1].endswith(f"< M{total - 1}")
     # The oldest post-startup lines rolled off.
     assert traffic["recent"][0].endswith(f"< M{total - client_mod.TRAFFIC_RECENT_LINES}")
+
+
+# ── hardening (review_report.md) ─────────────────────────────────────────────────
+
+KEYED_URL = "esphome://proxy.local:6053?port_name=uart1&key=SeCrEtKeY%2B%3D"
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        (KEYED_URL, "esphome://proxy.local:6053?port_name=uart1&key=REDACTED"),
+        ("esphome://proxy.local:6053", "esphome://proxy.local:6053"),
+        ("socket://192.168.1.5:4999", "socket://192.168.1.5:4999"),
+        ("/dev/ttyUSB0", "/dev/ttyUSB0"),
+    ],
+)
+def test_redact_url(url, expected):
+    from custom_components.anthemav_serial.client import redact_url
+
+    assert redact_url(url) == expected
+    assert AnthemClient(url, 9600).display_url == expected
+
+
+async def test_logs_never_carry_the_esphome_key(caplog):
+    caplog.set_level("DEBUG", logger="custom_components.anthemav_serial")
+    reader, writer = _make_stream(lines=[b"P1P1\n", b""])
+    client = AnthemClient(KEYED_URL, 9600, on_connection_lost=lambda: None)
+    with patch("serialx.open_serial_connection", AsyncMock(return_value=(reader, writer))):
+        await client.connect()
+    client._running = True
+    await client._listen()  # "Connection closed by ..."
+    opens = AsyncMock(side_effect=[OSError("down"), (reader, writer)])
+    with patch("serialx.open_serial_connection", opens), patch(
+        "custom_components.anthemav_serial.client.asyncio.sleep", AsyncMock()
+    ):
+        await client._reconnect()  # "Reconnect ... failed", "Reconnected to ..."
+    assert "proxy.local" in caplog.text
+    assert "SeCrEtKeY" not in caplog.text
+
+
+async def test_listen_survives_a_byte_that_is_not_utf8():
+    """Line noise must not drop the connection: the bad byte is replaced and the
+    next line still arrives."""
+    received = []
+    lost = []
+    reader, writer = _make_stream(lines=[b"P1P\xff1\n", b"P1P1\n", b""])
+    client = await _connected_client(
+        reader, writer, on_message=received.append, on_connection_lost=lambda: lost.append(1)
+    )
+    client._running = True
+    await client._listen()
+    assert received == ["P1P�1", "P1P1"]
+
+
+async def test_reconnect_backs_off_and_warns_once(caplog):
+    reader, writer = _make_stream()
+    client = AnthemClient("socket://host:14000", 9600)
+    client._running = True
+    opens = AsyncMock(side_effect=[OSError("down")] * 6 + [(reader, writer)])
+    sleep = AsyncMock()
+    with patch("serialx.open_serial_connection", opens), patch(
+        "custom_components.anthemav_serial.client.asyncio.sleep", sleep
+    ):
+        await client._reconnect()
+    assert [c.args[0] for c in sleep.call_args_list] == [5, 10, 20, 40, 60, 60]
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    assert client.connected
+
+
+async def test_send_after_stop_does_not_reopen_the_connection():
+    reader, writer = _make_stream()
+    client = AnthemClient("socket://host:14000", 9600)
+    opens = AsyncMock(return_value=(reader, writer))
+    with patch("serialx.open_serial_connection", opens):
+        await client.start()
+        await client.stop()
+        with pytest.raises(ConnectionError):
+            await client.send("P1P?")
+    assert opens.call_count == 1  # only start() connected
