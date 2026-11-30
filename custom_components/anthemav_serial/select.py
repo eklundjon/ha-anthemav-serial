@@ -29,6 +29,7 @@ from .const import (
     source_labels,
 )
 from .device import processor_device_info, tuner_device_info
+from .entity import AnthemEntity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,10 +50,12 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-class _AnthemSelectBase(SelectEntity):
+class _AnthemSelectBase(AnthemEntity, SelectEntity):
     """Shared wiring: device info, message subscription, initial query."""
 
-    _attr_has_entity_name = True
+    # True for entities whose state follows a zone's power; see _handle_connection.
+    _available_on_reply = False
+
 
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
         self._client = client
@@ -78,8 +81,13 @@ class _AnthemSelectBase(SelectEntity):
 
     @callback
     def _handle_connection(self, connected: bool) -> None:
-        self._attr_available = connected
-        self.async_write_ha_state()
+        # Unavailable on a drop; on reconnect re-query. Entities that follow a
+        # zone's power wait for the reply instead of turning available first:
+        # an off zone answers with zone-off text, and the stale value in
+        # between would flap.
+        if not connected or not self._available_on_reply:
+            self._attr_available = connected
+            self.async_write_ha_state()
         if connected:
             self.hass.async_create_task(self._request_state())
 
@@ -129,6 +137,8 @@ class AnthemRecordSourceSelect(_AnthemSelectBase):
     is unavailable while main is off and re-queries when main powers on, rather
     than sitting at a stale or perpetually-unknown value.
     """
+
+    _available_on_reply = True
 
     _attr_icon = "mdi:record-rec"
     _attr_entity_category = EntityCategory.CONFIG

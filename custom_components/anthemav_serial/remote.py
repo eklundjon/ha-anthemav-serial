@@ -30,6 +30,7 @@ from .const import (
     message_signal,
 )
 from .device import zone_device_info
+from .entity import AnthemEntity
 
 # Sleep-timer remote commands -> P{z}Z key (0=Off, 1=30, 2=60, 3=90 min).
 _SLEEP_COMMANDS = {"sleep_off": "0", "sleep_30": "1", "sleep_60": "2", "sleep_90": "3"}
@@ -90,7 +91,7 @@ def _resolve_command(zone: int, cmd: str) -> str | None:
     return None
 
 
-class AnthemRemoteEntity(RemoteEntity):
+class AnthemRemoteEntity(AnthemEntity, RemoteEntity):
     """Remote entity for one Anthem zone — a send_command surface for custom
     remote cards/automations, whose on/off reflects the zone's real power.
 
@@ -103,7 +104,6 @@ class AnthemRemoteEntity(RemoteEntity):
     zone device, so it's opt-in for custom-card / send_command use.
     """
 
-    _attr_has_entity_name = True
     _attr_entity_registry_enabled_default = False
 
     def __init__(self, client: AnthemClient, zone: int, entry: ConfigEntry) -> None:

@@ -19,6 +19,7 @@ from custom_components.anthemav_serial.const import (
     TRIGGER_HANDBACK,
     VOLUME_MAX,
     VOLUME_MIN,
+    ZONE23_VOLUME_MIN,
 )
 from tests.conftest import (
     ENTRY_DATA,
@@ -341,9 +342,9 @@ async def test_options_flow_saves_source_names(hass, setup_integration):
             "hidden_sources": [],
             "zone1_vol_min": VOLUME_MIN,
             "zone1_vol_max": VOLUME_MAX,
-            "zone2_vol_min": VOLUME_MIN,
+            "zone2_vol_min": ZONE23_VOLUME_MIN,
             "zone2_vol_max": VOLUME_MAX,
-            "zone3_vol_min": VOLUME_MIN,
+            "zone3_vol_min": ZONE23_VOLUME_MIN,
             "zone3_vol_max": VOLUME_MAX,
             "time_format_24hr": False,
         },
@@ -370,9 +371,9 @@ async def test_options_flow_saves_hidden_sources(hass, setup_integration):
     user_input["hidden_sources"] = ["3", "8"]
     user_input["zone1_vol_min"] = VOLUME_MIN
     user_input["zone1_vol_max"] = VOLUME_MAX
-    user_input["zone2_vol_min"] = VOLUME_MIN
+    user_input["zone2_vol_min"] = ZONE23_VOLUME_MIN
     user_input["zone2_vol_max"] = VOLUME_MAX
-    user_input["zone3_vol_min"] = VOLUME_MIN
+    user_input["zone3_vol_min"] = ZONE23_VOLUME_MIN
     user_input["zone3_vol_max"] = VOLUME_MAX
     user_input["time_format_24hr"] = False
 
@@ -402,9 +403,9 @@ async def test_options_flow_saves_vol_limits(hass, setup_integration):
     user_input["hidden_sources"] = []
     user_input["zone1_vol_min"] = -70.0
     user_input["zone1_vol_max"] = 0.0
-    user_input["zone2_vol_min"] = VOLUME_MIN
+    user_input["zone2_vol_min"] = ZONE23_VOLUME_MIN
     user_input["zone2_vol_max"] = VOLUME_MAX
-    user_input["zone3_vol_min"] = VOLUME_MIN
+    user_input["zone3_vol_min"] = ZONE23_VOLUME_MIN
     user_input["zone3_vol_max"] = VOLUME_MAX
     user_input["time_format_24hr"] = False
 
@@ -436,9 +437,9 @@ async def test_options_flow_rejects_inverted_vol_limits(hass, setup_integration)
     user_input["hidden_sources"] = []
     user_input["zone1_vol_min"] = 0.0    # min >= max → invalid
     user_input["zone1_vol_max"] = -10.0
-    user_input["zone2_vol_min"] = VOLUME_MIN
+    user_input["zone2_vol_min"] = ZONE23_VOLUME_MIN
     user_input["zone2_vol_max"] = VOLUME_MAX
-    user_input["zone3_vol_min"] = VOLUME_MIN
+    user_input["zone3_vol_min"] = ZONE23_VOLUME_MIN
     user_input["zone3_vol_max"] = VOLUME_MAX
     user_input["time_format_24hr"] = False
 
@@ -488,8 +489,8 @@ async def test_options_flow_falls_back_to_12hr_on_query_timeout(
             ]},
             "hidden_sources": [],
             "zone1_vol_min": VOLUME_MIN, "zone1_vol_max": VOLUME_MAX,
-            "zone2_vol_min": VOLUME_MIN, "zone2_vol_max": VOLUME_MAX,
-            "zone3_vol_min": VOLUME_MIN, "zone3_vol_max": VOLUME_MAX,
+            "zone2_vol_min": ZONE23_VOLUME_MIN, "zone2_vol_max": VOLUME_MAX,
+            "zone3_vol_min": ZONE23_VOLUME_MIN, "zone3_vol_max": VOLUME_MAX,
             # time_format_24hr intentionally absent — schema default applies.
         },
     )
