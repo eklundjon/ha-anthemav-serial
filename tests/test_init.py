@@ -252,3 +252,44 @@ async def test_setup_leaves_an_unchanged_identity_alone(hass, mock_client):
 
     assert entry.title == "Theater"
     assert not any(c.kwargs.get("data") for c in update.call_args_list)
+
+
+async def test_setup_stops_the_client_when_it_fails_after_connecting(
+    hass, config_entry, mock_client
+):
+    """A connection lost during setup (here, the identity query) must not leave
+    the connected client and its tasks running."""
+    mock_client.query_one = AsyncMock(side_effect=OSError("gone"))
+    with patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client):
+        await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.SETUP_RETRY
+    mock_client.stop.assert_awaited()
+    assert config_entry.entry_id not in hass.data.get(DOMAIN, {})
+
+
+async def test_retry_message_hides_the_esphome_key(hass):
+    """The ConfigEntryNotReady text is shown in the UI; it must not carry ?key=."""
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from tests.conftest import ENTRY_DATA, MOCK_ID
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="AVM 50v",
+        data={**ENTRY_DATA, "url": "esphome://proxy.local:6053?key=SeCrEtKeY%3D"},
+        unique_id=MOCK_ID,
+        version=2,
+    )
+    entry.add_to_hass(hass)
+    with patch(
+        "serialx.open_serial_connection",
+        AsyncMock(side_effect=serialx.SerialException("Error connecting to proxy.local:6053")),
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert "proxy.local" in entry.reason
+    assert "SeCrEtKeY" not in entry.reason

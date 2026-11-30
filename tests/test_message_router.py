@@ -14,7 +14,9 @@ ENTRY_ID = "test_entry"
 
 
 def _make_router(hass):
-    client = SimpleNamespace(last_command="P1P?", url="socket://host:14000")
+    client = SimpleNamespace(
+        last_command="P1P?", url="socket://host:14000", display_url="socket://host:14000"
+    )
     return MessageRouter(hass, client, ENTRY_ID)
 
 

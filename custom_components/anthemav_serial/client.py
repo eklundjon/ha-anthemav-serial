@@ -3,13 +3,17 @@ import logging
 import time
 from collections import deque
 from collections.abc import Callable
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import serialx
 
 _LOGGER = logging.getLogger(__name__)
 
 CONNECT_TIMEOUT = 10
+# Reconnect waits RECONNECT_DELAY, doubling after each failure up to
+# RECONNECT_MAX_DELAY, so a long outage doesn't retry (and log) every 5 s.
 RECONNECT_DELAY = 5
+RECONNECT_MAX_DELAY = 60
 
 # What a failed or broken connection raises. Socket, RFC2217 and local serial
 # transports raise OSError, but serialx's esphome:// transport translates
@@ -26,6 +30,22 @@ TRAFFIC_STARTUP_LINES = 500
 TRAFFIC_RECENT_LINES = 200
 
 
+def redact_url(url: str) -> str:
+    """The URL with its key hidden, for logs and messages.
+
+    esphome:// URLs carry the device's API encryption key as ?key=. Other
+    query parameters (port_name, ...) are kept.
+    """
+    parts = urlsplit(url)
+    if not parts.query:
+        return url
+    query = [
+        (name, "REDACTED" if name == "key" else value)
+        for name, value in parse_qsl(parts.query, keep_blank_values=True)
+    ]
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
 class AnthemClient:
     def __init__(
         self,
@@ -39,6 +59,7 @@ class AnthemClient:
         # baudrate only matters for native serial; serialx requires it but
         # ignores it for the TCP-based schemes.
         self.url = url
+        self.display_url = redact_url(url)
         self.baudrate = baudrate
         self._on_message: Callable[[str], None] = on_message or (lambda _: None)
         self._on_connection_lost = on_connection_lost
@@ -53,6 +74,9 @@ class AnthemClient:
         # QUERY_INTERVAL) so bursts don't overflow the 64-byte device buffer.
         self._query_queue: asyncio.Queue[str] = asyncio.Queue()
         self._running = False
+        # Set by stop(): send() then refuses to reopen the connection, so a task
+        # that fires after teardown can't leave a transport behind.
+        self._stopped = False
         self.last_command: str = ""
         # Each pending query is a (matcher, future) pair. The first received
         # message for which matcher(message) is True resolves the future.
@@ -97,11 +121,12 @@ class AnthemClient:
                 serialx.open_serial_connection(url=self.url, baudrate=self.baudrate),
                 timeout=CONNECT_TIMEOUT,
             )
-            _LOGGER.debug("Connected to %s", self.url)
+            _LOGGER.debug("Connected to %s", self.display_url)
 
     async def start(self) -> None:
         """Connect and begin listening for unsolicited messages."""
         self._running = True
+        self._stopped = False
         self._traffic_t0 = time.monotonic()
         await self.connect()
         self._listen_task = asyncio.create_task(self._supervise())
@@ -110,6 +135,7 @@ class AnthemClient:
     async def stop(self) -> None:
         """Disconnect and stop the listener."""
         self._running = False
+        self._stopped = True
         for task in (self._listen_task, self._query_task):
             if task:
                 task.cancel()
@@ -125,7 +151,7 @@ class AnthemClient:
                 # Teardown is best-effort: wait_closed() re-raises whatever
                 # closed the transport (e.g. "socket closed by peer" when a
                 # single-client serial gateway drops us). Not a failure to act on.
-                _LOGGER.debug("Ignoring error closing %s: %s", self.url, err)
+                _LOGGER.debug("Ignoring error closing %s: %s", self.display_url, err)
             self._writer = None
             self._reader = None
 
@@ -133,6 +159,8 @@ class AnthemClient:
         """Send a command. Responses arrive via on_message callback."""
         async with self._lock:
             if not self.connected:
+                if self._stopped:
+                    raise ConnectionError(f"{self.display_url}: client is stopped")
                 await self.connect()
             self._writer.write((command + "\n").encode())
             await self._writer.drain()
@@ -214,26 +242,36 @@ class AnthemClient:
                 self._on_connection_restored()
 
     async def _reconnect(self) -> None:
-        """Retry connect() every RECONNECT_DELAY until it succeeds or we stop."""
+        """Retry connect() until it succeeds or we stop, backing off from
+        RECONNECT_DELAY to RECONNECT_MAX_DELAY.
+
+        The router already logs the drop, so only the first failed attempt is a
+        warning; the rest are debug, and success is logged once.
+        """
         # Tear down the dead transport so `connected` reports False and a fresh
         # connection is actually opened (a half-open socket can still look open).
         if self._writer is not None:
             self._writer.close()
             self._writer = None
             self._reader = None
+        delay = RECONNECT_DELAY
+        attempt = 0
         while self._running:
             try:
                 await self.connect()
-                _LOGGER.info("Reconnected to %s", self.url)
+                _LOGGER.info("Reconnected to %s", self.display_url)
                 return
             except asyncio.CancelledError:
                 raise
             except Exception as err:  # noqa: BLE001
-                _LOGGER.warning(
-                    "Reconnect to %s failed: %s; retrying in %ds",
-                    self.url, err, RECONNECT_DELAY,
+                attempt += 1
+                log = _LOGGER.warning if attempt == 1 else _LOGGER.debug
+                log(
+                    "Reconnect to %s failed (attempt %d): %s; retrying in %ds",
+                    self.display_url, attempt, err, delay,
                 )
-                await asyncio.sleep(RECONNECT_DELAY)
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, RECONNECT_MAX_DELAY)
 
     async def _listen(self) -> None:
         """Read lines from the socket and dispatch until the connection drops."""
@@ -242,9 +280,12 @@ class AnthemClient:
                 line = await self._reader.readline()
                 if not line:
                     # Connection closed by remote
-                    _LOGGER.warning("Connection closed by %s", self.url)
+                    _LOGGER.warning("Connection closed by %s", self.display_url)
                     break
-                message = line.decode().strip()
+                # Line noise (a power cycle, a loose connector) can put a byte
+                # that isn't valid UTF-8 on the wire. Replace it rather than let
+                # UnicodeDecodeError drop the whole connection.
+                message = line.decode("utf-8", errors="replace").strip()
                 if message:
                     _LOGGER.debug("Received: %s", message)
                     self._record("<", message)
@@ -260,7 +301,7 @@ class AnthemClient:
                 # teardown while still holding the socket transport.
                 raise
             except Exception as err:  # noqa: BLE001
-                _LOGGER.error("Error reading from %s: %s", self.url, err)
+                _LOGGER.error("Error reading from %s: %s", self.display_url, err)
                 break
 
         if self._running and self._on_connection_lost:

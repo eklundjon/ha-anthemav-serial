@@ -10,7 +10,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
-from .client import CONNECTION_ERRORS, AnthemClient
+from .client import CONNECTION_ERRORS, AnthemClient, redact_url
 from .const import (
     CONF_BAUDRATE,
     CONF_ID,
@@ -107,7 +107,9 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.config_entries.async_update_entry(
             entry, data=new_data, unique_id=legacy_id, version=2
         )
-        _LOGGER.debug("Migrated entry %s to v2 (url=%s)", entry.entry_id, new_data[CONF_URL])
+        _LOGGER.debug(
+            "Migrated entry %s to v2 (url=%s)", entry.entry_id, redact_url(new_data[CONF_URL])
+        )
     return True
 
 
@@ -129,9 +131,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # the entry. Raise ConfigEntryNotReady so HA retries with backoff
         # instead of leaving the entry dead and its options flow stranded.
         raise ConfigEntryNotReady(
-            f"Could not connect to {entry.data[CONF_URL]}: {err}"
+            f"Could not connect to {client.display_url}: {err}"
         ) from err
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = client
+    try:
+        await _async_finish_setup(hass, entry, client)
+    except BaseException as err:
+        # The client is connected and its tasks are running; nothing else would
+        # stop them if setup ends here.
+        hass.data[DOMAIN].pop(entry.entry_id, None)
+        await client.stop()
+        if isinstance(err, CONNECTION_ERRORS):
+            raise ConfigEntryNotReady(
+                f"Lost connection to {client.display_url} during setup: {err}"
+            ) from err
+        raise
+    entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
+    return True
+
+
+async def _async_finish_setup(
+    hass: HomeAssistant, entry: ConfigEntry, client: AnthemClient
+) -> None:
+    """Everything after the connection is up: identity, devices, platforms."""
     await _async_refresh_identity(hass, entry, client)
     # Register the processor before forwarding platforms. The zone, tuner and
     # headphone sub-devices all link to it, and the registry resolves that link
@@ -145,8 +167,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     entry.runtime_data = AnthemRuntimeData(processor_device_id=processor.id)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
-    return True
 
 
 async def _async_refresh_identity(

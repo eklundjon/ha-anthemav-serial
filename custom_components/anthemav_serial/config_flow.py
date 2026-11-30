@@ -18,7 +18,7 @@ from homeassistant.const import CONF_DEVICE, CONF_HOST, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .client import CONNECTION_ERRORS, AnthemClient
+from .client import CONNECTION_ERRORS, AnthemClient, redact_url
 from .const import (
     CONF_BAUDRATE,
     CONF_ENCRYPTION_KEY,
@@ -96,7 +96,11 @@ def _esphome_schema(
         {
             vol.Required(CONF_HOST, default=host): str,
             vol.Required(CONF_PORT, default=port): int,
-            vol.Optional(CONF_ENCRYPTION_KEY, description={"suggested_value": key}): str,
+            vol.Optional(
+                CONF_ENCRYPTION_KEY, description={"suggested_value": key}
+            ): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+            ),
         }
     )
 
@@ -318,11 +322,13 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
         try:
             model, sw_version = await _probe(url, baudrate)
         except CONNECTION_ERRORS as err:
-            _LOGGER.debug("Probe of %s failed: %s: %s", url, type(err).__name__, err)
+            _LOGGER.debug(
+                "Probe of %s failed: %s: %s", redact_url(url), type(err).__name__, err
+            )
             errors["base"] = "cannot_connect"
             return None
         except Exception:  # noqa: BLE001
-            _LOGGER.exception("Unexpected error probing %s", url)
+            _LOGGER.exception("Unexpected error probing %s", redact_url(url))
             errors["base"] = "unknown"
             return None
         return await self._async_finish(url, baudrate, model, sw_version)
@@ -379,7 +385,17 @@ class AnthemSerialOptionsFlow(OptionsFlow):
                 if was_on and not user_input.get("trigger_control", False):
                     client = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
                     if client is not None:
-                        await client.send(TRIGGER_HANDBACK)
+                        try:
+                            await client.send(TRIGGER_HANDBACK)
+                        except CONNECTION_ERRORS as err:
+                            # Don't block turning the option off. The triggers
+                            # stay under RS-232 control until this is resent.
+                            _LOGGER.warning(
+                                "Could not hand the triggers back to the processor (%s); "
+                                "they stay under RS-232 control until trigger control "
+                                "is turned on and off again with the device reachable",
+                                err,
+                            )
                 return self.async_create_entry(data=user_input)
 
         # On a validation re-show, prefill from the rejected input so the user's
@@ -399,12 +415,16 @@ class AnthemSerialOptionsFlow(OptionsFlow):
             # may not be set up (e.g. a transient connect failure left it
             # retrying), in which case there's no client — fall back to the
             # saved/default format rather than 500 the options form.
+            # A loaded entry whose gateway is down can't answer either; ask only
+            # when connected, so the dialog doesn't wait out a connect timeout.
             client = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
-            if client is not None:
-                response = await client.query_one("STF?", "STF")
-                time_format_24hr = response == "STF1" if response is not None else False
-            else:
-                time_format_24hr = self.config_entry.options.get("time_format_24hr", False)
+            response = None
+            if client is not None and client.connected:
+                try:
+                    response = await client.query_one("STF?", "STF")
+                except CONNECTION_ERRORS as err:
+                    _LOGGER.debug("Clock format query failed: %s", err)
+            time_format_24hr = response == "STF1"
         vol_limits = {
             key: prefill.get(key, default)
             for key, default in [

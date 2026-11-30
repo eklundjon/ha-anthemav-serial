@@ -42,10 +42,12 @@ class MessageRouter:
 
     @callback
     def connection_lost(self) -> None:
-        _LOGGER.warning("Lost connection to Anthem device at %s", self._client.url)
+        _LOGGER.warning("Lost connection to Anthem device at %s", self._client.display_url)
         async_dispatcher_send(self._hass, self._connection_signal, False)
 
     @callback
     def connection_restored(self) -> None:
-        _LOGGER.info("Reconnected to Anthem device at %s; refreshing state", self._client.url)
+        _LOGGER.info(
+            "Reconnected to Anthem device at %s; refreshing state", self._client.display_url
+        )
         async_dispatcher_send(self._hass, self._connection_signal, True)
