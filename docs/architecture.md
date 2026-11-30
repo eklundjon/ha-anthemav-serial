@@ -52,6 +52,10 @@ device path).
   re-queries then trickles out instead of overflowing the device's **64-byte
   incoming buffer**.
 - **Callbacks:** `set_handlers(on_message, on_connection_lost, on_connection_restored)`.
+- **Traffic capture:** every line sent and received is kept for diagnostics: the
+  first 500 after `start()` (all the startup queries and how this model
+  answered them), then a rolling window of the latest 200. `traffic()` returns
+  both.
 
 ### `MessageRouter` (router.py)
 
@@ -102,9 +106,20 @@ Entities are grouped into sub-devices hanging off a processor parent via
 ## Lifecycle / message flow
 
 **Startup** (`async_setup_entry`): create `AnthemClient` → create `MessageRouter`
-→ `set_handlers` → `start()` (connect + read loop) → `async_forward_entry_setups`.
-Each entity subscribes and issues its initial query; replies arrive via the
-router broadcast.
+→ `set_handlers` → `start()` (connect + read loop) → re-read the identity (`?`)
+→ register the processor device → `async_forward_entry_setups`. Each entity
+subscribes and issues its initial query; replies arrive via the router
+broadcast.
+
+The identity re-read updates the stored model and firmware when they differ,
+so the device info follows a firmware update and a model stored with junk in
+front of it gets repaired (see `parse_identity` in const.py). The title follows
+only if it still equals the old model. It runs before the update listener is
+registered, so it doesn't trigger a reload.
+
+The processor device is registered explicitly, before the platforms: sub-devices
+point `via_device` at it, and the device registry resolves that link only when
+each child is created, never afterwards.
 
 **Runtime:** the device pushes a status message on any change → `router.dispatch`
 → broadcast → the interested entity updates. State is push-driven; no polling.
@@ -132,6 +147,13 @@ while preserving a stable internal `id` (there's no hardware serial number), so
 device + history survive. Options cover source rename/hide, per-zone volume
 limits, clock format, and the opt-in trigger control.
 
+## Diagnostics (diagnostics.py)
+
+The config entry's diagnostics are aimed at supporting a model nobody here has:
+the entry and options (gateway URL, device id and title redacted; the id can be
+`host:port` on migrated entries), the transport scheme and connection state, a
+live identity reply, every entity's state, and the client's traffic capture.
+
 ## Services
 
 `sync_time` is registered once in `async_setup` (domain-wide, not per entry). It
@@ -143,6 +165,10 @@ clock-format option, and errors if none are loaded.
 Unit tests run without hardware against a mocked `AnthemClient`
 (`tests/conftest.py`): the router (`test_message_router.py`), each platform, the
 connection outage/reconnect path (`test_connection.py`), and the client itself
-(`test_client.py`). CI runs ruff + the full suite; hassfest + HACS validate
-separately. The `scripts/probe_*.py` tools talk to a real device to confirm
-protocol behavior.
+(`test_client.py`). CI runs the shared workflows from
+[eklundjon/ha-workflows](https://github.com/eklundjon/ha-workflows): ruff over
+the whole repo, then the suite on the declared minimum (HA 2025.2) and the
+latest (`requirements_ha_latest.txt`), with a coverage gate. hassfest and HACS
+validate separately. The `scripts/probe_*.py` tools talk to a real device to
+confirm protocol behavior; they take its address from `ANTHEM_HOST` and
+`ANTHEM_PORT`.
