@@ -10,7 +10,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
-from .client import AnthemClient
+from .client import CONNECTION_ERRORS, AnthemClient
 from .const import (
     CONF_BAUDRATE,
     CONF_ID,
@@ -119,7 +119,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     client.set_handlers(router.dispatch, router.connection_lost, router.connection_restored)
     try:
         await client.start()
-    except (OSError, TimeoutError) as err:
+    except CONNECTION_ERRORS as err:
         # A transient connect failure (e.g. the gateway briefly unreachable,
         # "No route to host", or a connect timeout) should not permanently fail
         # the entry. Raise ConfigEntryNotReady so HA retries with backoff

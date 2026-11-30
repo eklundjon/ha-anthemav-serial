@@ -5,6 +5,8 @@ from datetime import datetime
 from unittest.mock import AsyncMock, patch
 
 import pytest
+import serialx
+from homeassistant.config_entries import ConfigEntryState
 
 from custom_components.anthemav_serial.const import DOMAIN
 
@@ -22,6 +24,25 @@ async def test_setup_entry_starts_client_and_stores_in_hass(
 
     mock_client.start.assert_called_once()
     assert hass.data[DOMAIN][config_entry.entry_id] is mock_client
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        OSError("No route to host"),
+        TimeoutError(),
+        # What serialx's esphome:// transport raises; not an OSError.
+        serialx.SerialException("Error connecting to proxy.local:6053"),
+    ],
+)
+async def test_setup_retries_when_the_connection_fails(hass, config_entry, mock_client, error):
+    """A transport that's down at startup leaves the entry retrying, not failed."""
+    mock_client.start = AsyncMock(side_effect=error)
+    with patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client):
+        await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.SETUP_RETRY
 
 
 async def test_setup_entry_registers_sync_time_service(

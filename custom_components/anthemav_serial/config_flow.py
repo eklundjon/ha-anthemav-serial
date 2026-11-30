@@ -19,7 +19,7 @@ from homeassistant.const import CONF_DEVICE, CONF_HOST, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .client import AnthemClient
+from .client import CONNECTION_ERRORS, AnthemClient
 from .const import (
     CONF_BAUDRATE,
     CONF_ENCRYPTION_KEY,
@@ -318,7 +318,7 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
         """Probe; on success create/update the entry, else fill `errors`."""
         try:
             model, sw_version = await _probe(url, baudrate)
-        except (TimeoutError, OSError) as err:
+        except CONNECTION_ERRORS as err:
             _LOGGER.debug("Probe of %s failed: %s: %s", url, type(err).__name__, err)
             errors["base"] = "cannot_connect"
             return None

@@ -4,6 +4,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import serialx
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -196,6 +197,8 @@ async def test_socket_step_falls_back_to_default_name(hass):
     [
         (OSError, "cannot_connect"),
         (TimeoutError, "cannot_connect"),
+        # serialx's esphome:// transport raises this, and it isn't an OSError.
+        (serialx.SerialException("Error connecting"), "cannot_connect"),
         (RuntimeError("boom"), "unknown"),
     ],
 )
