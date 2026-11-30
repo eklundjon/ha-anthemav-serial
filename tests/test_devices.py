@@ -5,12 +5,12 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.anthemav_serial.const import DOMAIN
-from tests.conftest import MOCK_ID
+from tests.conftest import MOCK_ID, get_device
 
 
 def _device(hass, suffix: str | None = None):
     ident = MOCK_ID if suffix is None else f"{MOCK_ID}_{suffix}"
-    return dr.async_get(hass).async_get_device(identifiers={(DOMAIN, ident)})
+    return get_device(hass, ident)
 
 
 def _device_of(hass, unique_id: str):
