@@ -33,9 +33,9 @@ from .const import (
     SELECTABLE_SOURCES,
     TRIGGER_HANDBACK,
     VOLUME_MAX,
-    VOLUME_MIN,
     is_identity,
     parse_identity,
+    zone_volume_min,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -62,15 +62,16 @@ async def _probe(url: str, baudrate: int) -> tuple[str, str | None]:
         model, sw_version = parsed
     return model, sw_version
 
-_VOL_SELECTOR = selector.NumberSelector(
-    selector.NumberSelectorConfig(
-        min=VOLUME_MIN,
-        max=VOLUME_MAX,
-        step=0.5,
-        mode=selector.NumberSelectorMode.BOX,
-        unit_of_measurement="dB",
+def _vol_selector(floor: float) -> selector.NumberSelector:
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=floor,
+            max=VOLUME_MAX,
+            step=0.5,
+            mode=selector.NumberSelectorMode.BOX,
+            unit_of_measurement="dB",
+        )
     )
-)
 
 # Menu options == the per-scheme step ids. Network schemes build a
 # "{scheme}://{host}:{port}" serialx URL; "serial" uses a bare device path.
@@ -175,12 +176,9 @@ def _options_schema(
                 )
             ),
             **{
-                vol.Optional(key, default=vol_limits[key]): _VOL_SELECTOR
-                for key in (
-                    "zone1_vol_min", "zone1_vol_max",
-                    "zone2_vol_min", "zone2_vol_max",
-                    "zone3_vol_min", "zone3_vol_max",
-                )
+                vol.Optional(key, default=vol_limits[key]): _vol_selector(zone_volume_min(zone))
+                for zone in (1, 2, 3)
+                for key in (f"zone{zone}_vol_min", f"zone{zone}_vol_max")
             },
             vol.Optional("time_format_24hr", default=time_format_24hr): bool,
             vol.Optional("trigger_control", default=trigger_control): bool,
@@ -373,7 +371,7 @@ class AnthemSerialOptionsFlow(OptionsFlow):
             # A zone whose min >= max would make the volume scaling divide by
             # zero (or invert) in the media_player, so reject it here.
             if any(
-                user_input.get(f"zone{z}_vol_min", VOLUME_MIN)
+                user_input.get(f"zone{z}_vol_min", zone_volume_min(z))
                 >= user_input.get(f"zone{z}_vol_max", VOLUME_MAX)
                 for z in (1, 2, 3)
             ):
@@ -425,14 +423,14 @@ class AnthemSerialOptionsFlow(OptionsFlow):
                 except CONNECTION_ERRORS as err:
                     _LOGGER.debug("Clock format query failed: %s", err)
             time_format_24hr = response == "STF1"
-        vol_limits = {
-            key: prefill.get(key, default)
-            for key, default in [
-                ("zone1_vol_min", VOLUME_MIN), ("zone1_vol_max", VOLUME_MAX),
-                ("zone2_vol_min", VOLUME_MIN), ("zone2_vol_max", VOLUME_MAX),
-                ("zone3_vol_min", VOLUME_MIN), ("zone3_vol_max", VOLUME_MAX),
-            ]
-        }
+        # A saved minimum below the zone's floor (0.5.0 offered -95.5 dB for
+        # every zone) is shown raised to it, so the form doesn't reject it.
+        vol_limits: dict[str, float] = {}
+        for zone in (1, 2, 3):
+            floor = zone_volume_min(zone)
+            saved_min = prefill.get(f"zone{zone}_vol_min", floor)
+            vol_limits[f"zone{zone}_vol_min"] = max(saved_min, floor)
+            vol_limits[f"zone{zone}_vol_max"] = prefill.get(f"zone{zone}_vol_max", VOLUME_MAX)
         trigger_control = prefill.get("trigger_control", False)
 
         return self.async_show_form(

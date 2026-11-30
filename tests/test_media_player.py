@@ -11,6 +11,7 @@ from custom_components.anthemav_serial.const import (
     DOMAIN,
     VOLUME_MAX,
     VOLUME_MIN,
+    ZONE23_VOLUME_MIN,
     ZONE_2,
     ZONE_3,
     ZONE_MAIN,
@@ -151,7 +152,8 @@ async def test_zone2_volume_message_v_format(hass, setup_integration):
     await hass.async_block_till_done()
 
     state = hass.states.get(zone_entity_id(hass, ZONE_2))
-    expected = (-15.0 - VOLUME_MIN) / (VOLUME_MAX - VOLUME_MIN)
+    # Zones 2/3 bottom out at -62.5 dB, so that's the slider's 0%.
+    expected = (-15.0 - ZONE23_VOLUME_MIN) / (VOLUME_MAX - ZONE23_VOLUME_MIN)
     assert abs(state.attributes["volume_level"] - expected) < 0.001
 
 

@@ -122,9 +122,11 @@ TRIGGER_HANDBACK = "StE1"
 TUNER_MODES: dict[str, str] = {"0": "Stereo", "1": "Hi-blend", "2": "Mono"}
 FP_BRIGHTNESS: dict[str, str] = {"0": "Off", "1": "Low", "2": "Medium", "3": "High"}
 
-# Record output ("zone 4") extra source: "M" = follow the main-zone source.
-REC_MAIN_KEY = "M"
-REC_MAIN_LABEL = "Main"
+# "M" = follow the main-zone source: the record output ("zone 4") and Zones 2/3.
+FOLLOW_MAIN_KEY = "M"
+FOLLOW_MAIN_LABEL = "Main"
+REC_MAIN_KEY = FOLLOW_MAIN_KEY
+REC_MAIN_LABEL = FOLLOW_MAIN_LABEL
 
 
 def cmd_tuner_mode(key: str) -> str:
@@ -260,6 +262,13 @@ def source_labels(options: Mapping[str, Any]) -> dict[str, str]:
 
 VOLUME_MIN = -95.5
 VOLUME_MAX = 31.5
+# Zones 2 and 3 only go down to -62.5 dB (reference: "Zone2 Max Vol to -62.5 dB").
+ZONE23_VOLUME_MIN = -62.5
+
+
+def zone_volume_min(zone: int) -> float:
+    """The lowest volume the zone accepts, in dB."""
+    return VOLUME_MIN if zone == ZONE_MAIN else ZONE23_VOLUME_MIN
 
 # ---- Extra zone attributes -----------------------------------------------
 # Enum maps for interpreted values

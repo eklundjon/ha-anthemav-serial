@@ -16,16 +16,17 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .client import AnthemClient
+from .client import CONNECTION_ERRORS, AnthemClient
 from .const import (
     CONF_ID,
     DOMAIN,
+    FOLLOW_MAIN_KEY,
+    FOLLOW_MAIN_LABEL,
     NON_QUERYABLE_SUFFIXES,
     SOUND_MODE_BY_NAME,
     SOUND_MODES,
     TUNER_MODES,
     VOLUME_MAX,
-    VOLUME_MIN,
     ZONE_1_ONLY_QUERY_SUFFIXES,
     ZONE_2,
     ZONE_3,
@@ -43,8 +44,10 @@ from .const import (
     connection_signal,
     message_signal,
     source_labels,
+    zone_volume_min,
 )
 from .device import tuner_device_info, zone_device_info
+from .entity import AnthemEntity
 
 # Sound-mode names that map to a settable mode (Main zone). Used to decide
 # whether the live audio_fx value belongs in the curated sound_mode_list.
@@ -65,8 +68,7 @@ async def async_setup_entry(
     async_add_entities([*zones, AnthemTunerEntity(client, entry)])
 
 
-class AnthemZoneEntity(MediaPlayerEntity):
-    _attr_has_entity_name = True
+class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
     _attr_supported_features = (
         MediaPlayerEntityFeature.TURN_ON
         | MediaPlayerEntityFeature.TURN_OFF
@@ -85,11 +87,17 @@ class AnthemZoneEntity(MediaPlayerEntity):
         self._attr_name = None  # the zone IS its sub-device
         self._attr_unique_id = f"{device_id}_zone{zone}"
         self._attr_device_info = zone_device_info(entry, zone)
-        self._vol_min: float = entry.options.get(f"zone{zone}_vol_min", VOLUME_MIN)
+        # Saved limits below the zone's floor (0.5.0 and earlier offered -95.5 dB
+        # for every zone) are raised to it; Zones 2/3 stop at -62.5 dB.
+        floor = zone_volume_min(zone)
+        self._vol_min: float = max(entry.options.get(f"zone{zone}_vol_min", floor), floor)
         self._vol_max: float = entry.options.get(f"zone{zone}_vol_max", VOLUME_MAX)
+        if self._vol_max <= self._vol_min:
+            self._vol_min, self._vol_max = floor, VOLUME_MAX
 
         self._attr_available = False
         self._extra_attr_query_active = False
+        self._extra_attr_task: asyncio.Task | None = None
         self._attr_state: MediaPlayerState | None = None
         self._attr_volume_level: float | None = None
         self._attr_is_volume_muted: bool | None = None
@@ -103,8 +111,12 @@ class AnthemZoneEntity(MediaPlayerEntity):
             self._attr_supported_features |= MediaPlayerEntityFeature.SELECT_SOUND_MODE
             self._attr_sound_mode_list = list(SOUND_MODES.values())
 
-        # Source maps built from options; rebuilt on entry reload.
+        # Source maps built from options; rebuilt on entry reload. Zones 2 and 3
+        # can also follow Main (source "M").
         self._sources = source_labels(entry.options)
+        if zone != ZONE_MAIN:
+            self._sources = {FOLLOW_MAIN_KEY: FOLLOW_MAIN_LABEL, **self._sources}
+        self._src = "[0-9c-j]" if zone == ZONE_MAIN else "[0-9c-jM]"
         self._attr_source_list = list(self._sources.values())
         self._source_by_name = {name: idx for idx, name in self._sources.items()}
 
@@ -163,8 +175,19 @@ class AnthemZoneEntity(MediaPlayerEntity):
         """(Re)request current state. Called on startup and after a reconnect."""
         if not self.hass:
             return
-        self.hass.async_create_task(self._client.send(f"P{self.zone}P?;P{self.zone}?"))
-        self.hass.async_create_task(self._async_query_extra_attrs())
+        self._client.request_query(f"P{self.zone}P?;P{self.zone}?")
+        self._start_extra_attr_query()
+
+    def _start_extra_attr_query(self) -> None:
+        """Run the extra-attribute burst in a task the entity can cancel."""
+        if self._extra_attr_task is None or self._extra_attr_task.done():
+            self._extra_attr_task = self.hass.async_create_task(
+                self._async_query_extra_attrs()
+            )
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._extra_attr_task is not None:
+            self._extra_attr_task.cancel()
 
     async def _async_query_extra_attrs(self) -> None:
         """Send extra attribute queries in batched stacks after a staggered delay.
@@ -189,9 +212,16 @@ class AnthemZoneEntity(MediaPlayerEntity):
                 and (self.zone == ZONE_MAIN or suffix not in ZONE_1_ONLY_QUERY_SUFFIXES)
                 and (self.zone != ZONE_MAIN or suffix not in ZONE_23_ONLY_QUERY_SUFFIXES)
             ]
+            # Paced here rather than through request_query: each send is a batch
+            # of five, and the 0.5 s gap keeps the 64-byte buffer from overflowing.
             for i in range(0, len(suffixes), 5):
                 batch = ";".join(f"P{self.zone}{s}?" for s in suffixes[i:i + 5])
-                await self._client.send(batch)
+                try:
+                    await self._client.send(batch)
+                except CONNECTION_ERRORS as err:
+                    # The connection dropped; reconnecting re-runs this burst.
+                    _LOGGER.debug("Zone %s: extra-attr query stopped: %s", self.zone, err)
+                    return
                 await asyncio.sleep(0.5)
         finally:
             self._extra_attr_query_active = False
@@ -226,8 +256,8 @@ class AnthemZoneEntity(MediaPlayerEntity):
             self._attr_available = True
             changed = True
             if m.group(1) == "1" and self.hass:
-                self.hass.async_create_task(self._client.send(f"P{z}?"))
-                self.hass.async_create_task(self._async_query_extra_attrs())
+                self._client.request_query(f"P{z}?")
+                self._start_extra_attr_query()
 
         # Volume: P{z}VM{db} (zone 1, e.g. "P1VM-35.0") or P{z}V{db} (zones 2/3, e.g. "P2V-15.0")
         if m := re.match(rf"P{z}VM?([+-]?\d+\.\d+)$", message):
@@ -243,7 +273,7 @@ class AnthemZoneEntity(MediaPlayerEntity):
         # Source: P{z}S{id} or P{z}X{audio}{video} in simulcast mode.
         # Protocol doc: in simulcast responses the first char after X is the audio
         # source and the second is the video source; we track the audio source.
-        if m := re.match(rf"P{z}S([0-9c-j])$", message):
+        if m := re.match(rf"P{z}S({self._src})$", message):
             self._source_id = m.group(1)
             self._attr_source = self._sources.get(self._source_id)
             changed = True
@@ -255,7 +285,7 @@ class AnthemZoneEntity(MediaPlayerEntity):
         # Combined zone status: P{z}S{source}V{vol}M{mute}[...] (response to P{z}?)
         # Zone 1 appends extra fields (e.g. D7 for decoder), so no $ anchor.
         # Simulcast variant: P{z}X{audio}{video}V{vol}M{mute}[...]
-        if m := re.match(rf"P{z}S([0-9c-j])V([+-]?\d+\.\d+)M([01])", message):
+        if m := re.match(rf"P{z}S({self._src})V([+-]?\d+\.\d+)M([01])", message):
             self._source_id = m.group(1)
             self._attr_source = self._sources.get(self._source_id)
             db = float(m.group(2))
@@ -361,6 +391,10 @@ class AnthemZoneEntity(MediaPlayerEntity):
             return
         _LOGGER.debug("Zone %s: selecting source %r (id=%s)", self.zone, source, source_id)
         await self._client.send(cmd_source(self.zone, source_id))
+        if source_id == FOLLOW_MAIN_KEY:
+            # Every other source is echoed back, but P{z}SM isn't (checked on an
+            # AVM 50v), so ask; the device then answers P{z}SM.
+            self._client.request_query(f"P{self.zone}S?")
 
     async def async_select_sound_mode(self, sound_mode: str) -> None:
         mode = SOUND_MODE_BY_NAME.get(sound_mode)
@@ -388,10 +422,9 @@ _ZONE_POWER_OFF = {
 }
 
 
-class AnthemTunerEntity(MediaPlayerEntity):
+class AnthemTunerEntity(AnthemEntity, MediaPlayerEntity):
     """Built-in tuner — on when any zone has tuner selected as source."""
 
-    _attr_has_entity_name = True
     _attr_name = None  # the tuner IS its sub-device
     _attr_supported_features = (
         MediaPlayerEntityFeature.NEXT_TRACK
@@ -418,7 +451,9 @@ class AnthemTunerEntity(MediaPlayerEntity):
         """
         on = self._zones_on_tuner
         # Source select / combined status "P{z}S{x}…" or simulcast "P{z}X{a}{v}".
-        if m := re.match(r"^P([123])(?:S|X)([0-9c-j])", message):
+        # Zones 2/3 may follow Main ("M"); that isn't the tuner as far as this
+        # tracks, so it clears the zone.
+        if m := re.match(r"^P([123])(?:S|X)([0-9c-jM])", message):
             zone, source = int(m.group(1)), m.group(2)
             (on.add if source == _TUNER_SOURCE_ID else on.discard)(zone)
         elif message in _ZONE_POWER_OFF:
@@ -469,9 +504,11 @@ class AnthemTunerEntity(MediaPlayerEntity):
             self.mark_unavailable()
 
     def request_refresh(self) -> None:
-        """(Re)query tuner mode. Called on startup and after a reconnect."""
+        """(Re)query the tuner mode and current station. Called on startup and
+        after a reconnect."""
         if self.hass:
-            self.hass.async_create_task(self._client.send("TH?"))
+            self._client.request_query("TH?")
+            self._client.request_query("TT?")
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

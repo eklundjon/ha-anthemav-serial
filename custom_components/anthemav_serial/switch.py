@@ -31,6 +31,7 @@ from .device import (
     processor_device_info,
     zone_device_info,
 )
+from .entity import AnthemEntity
 
 CONF_TRIGGER_CONTROL = "trigger_control"
 
@@ -60,10 +61,12 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-class _AnthemSwitchBase(SwitchEntity):
+class _AnthemSwitchBase(AnthemEntity, SwitchEntity):
     """Shared wiring: device info, message subscription, initial query."""
 
-    _attr_has_entity_name = True
+    # True for entities whose state follows a zone's power; see _handle_connection.
+    _available_on_reply = False
+
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
@@ -90,10 +93,13 @@ class _AnthemSwitchBase(SwitchEntity):
 
     @callback
     def _handle_connection(self, connected: bool) -> None:
-        # Unavailable on a drop; on reconnect re-query (the reply then corrects
-        # availability for the zone-power-tracked switches).
-        self._attr_available = connected
-        self.async_write_ha_state()
+        # Unavailable on a drop; on reconnect re-query. Entities that follow a
+        # zone's power wait for the reply instead of turning available first:
+        # an off zone answers with zone-off text, and the stale value in
+        # between would flap.
+        if not connected or not self._available_on_reply:
+            self._attr_available = connected
+            self.async_write_ha_state()
         if connected:
             self.hass.async_create_task(self._request_state())
 
@@ -111,6 +117,8 @@ class AnthemToneDefeatSwitch(_AnthemSwitchBase):
     as "Main Off"), so the switch is *unavailable* while the zone is off rather
     than guessing, and a true toggle once the zone is on and reports.
     """
+
+    _available_on_reply = True
 
     _attr_icon = "mdi:tune-vertical"
 
@@ -301,7 +309,7 @@ class AnthemTriggerSwitch(_AnthemSwitchBase, RestoreEntity):
     def _handle_message(self, message: str) -> None:
         # Re-apply on main power-on — triggers reset to off after a power cycle.
         if message == "P1P1" and self._attr_is_on:
-            self.hass.async_create_task(self._client.send(cmd_trigger(self.num, True)))
+            self._client.request_query(cmd_trigger(self.num, True))
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self._client.send(cmd_trigger(self.num, True))

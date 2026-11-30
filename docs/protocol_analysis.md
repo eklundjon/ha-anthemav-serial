@@ -45,8 +45,10 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 - **Terminators:** commands end in `<lf>` (0x0a) or `;`. Replies end in `<lf>`. (Impl)
 - **Errors:** `Invalid Command`, `Parameter Out-of-range`; out-of-range *levels*
   clamp silently to min/max (note 1). (Exp: `FP?` → `Parameter Out-of-range`)
-- **Simulcast:** source queries can answer `P{z}X{video}{audio}` instead of
-  `P{z}S{x}`; the integration tracks the audio char. (Doc + Impl for Rec `P4X`)
+- **Simulcast:** source queries can answer `P{z}X{audio}{video}` instead of
+  `P{z}S{x}`; the integration tracks the audio char. Note the order: replies are
+  audio-first (reference L111), while the *set* command `P{z}X{video}{audio}`
+  is video-first. (Doc + Impl for Rec `P4X`)
 
 ---
 
@@ -131,6 +133,16 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 
 > Zones 2/3 have **single** bass/treble/balance (no per-channel), unlike Main.
 
+> Confirmed (AVM 50v, 2026-11-30, Zone 2 powered on muted): **following Main**,
+> `P2S?` answers `P2SM` and `P2?` answers `P2SMV-35.0M1`: the device reports
+> `M`, not the source Main is playing. Setting `P2SM` is **not echoed**, unlike
+> every other source (`P2S0` → `P2S0`), so the integration asks `P{z}S?`
+> after selecting Main.
+>
+> Also seen: after `P2P1` the processor held its replies to the `P2B?`/`P2T?`/
+> `P2L?` queries for **~13 s** (power-up), then sent them in a burst. `P2M1`
+> right after `P2P1` was accepted at once, so a zone can be powered on muted.
+
 ---
 
 ## Tuner
@@ -143,7 +155,7 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 | `TH` / `TH?` | Tuner mode (Stereo/Hi-blend/Mono) | **Yes** | No | ? | **Impl** |
 | `TAT` / `TFT` (+ `U`/`D`) | Set AM/FM frequency, step up/down | via `TT?` | No | ? | Doc |
 | `T+` / `T-` | Seek up / down | — | — | — | Doc |
-| `TT?` | Current station → `TAT{xxxx}` / `TFT{xxx.x}` | **Yes** | — | ? | Doc |
+| `TT?` | Current station → `TAT{xxxx}` / `TFT{xxx.x}` | **Yes** | — | ? | **Impl** (queried on startup/reconnect) |
 | `TAP` / `TFP` | Recall AM / FM-band preset | — | Yes | — | Doc |
 | `TAS`/`TASy?`, `TFS`/`TFSxy?` | Set / query station presets | **Yes** | No | No | Doc |
 

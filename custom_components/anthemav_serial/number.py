@@ -57,6 +57,7 @@ from .const import (
     message_signal,
 )
 from .device import headphone_device_info, zone_device_info
+from .entity import AnthemEntity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -171,7 +172,7 @@ async def async_setup_entry(
     )
 
 
-class AnthemHeadphoneNumber(NumberEntity):
+class AnthemHeadphoneNumber(AnthemEntity, NumberEntity):
     """A headphone dB control (volume / bass / treble / balance).
 
     Each maps to one H{letter} command, is queried on add, and tracks the
@@ -179,7 +180,6 @@ class AnthemHeadphoneNumber(NumberEntity):
     stay available regardless of which zones are on.
     """
 
-    _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "dB"
     _attr_mode = NumberMode.SLIDER
     _attr_icon = "mdi:headphones"
@@ -253,7 +253,7 @@ class AnthemHeadphoneNumber(NumberEntity):
         self.async_write_ha_state()
 
 
-class AnthemZoneTrimNumber(NumberEntity):
+class AnthemZoneTrimNumber(AnthemEntity, NumberEntity):
     """A per-zone tone/level trim (bass/treble/balance/channel level) as a dB number.
 
     Tied to its zone's power: the device answers the query with zone-off text
@@ -261,7 +261,6 @@ class AnthemZoneTrimNumber(NumberEntity):
     the zone powers on — mirroring the tone-defeat switch and record select.
     """
 
-    _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "dB"
     _attr_mode = NumberMode.SLIDER
     _attr_entity_category = EntityCategory.CONFIG
@@ -315,9 +314,13 @@ class AnthemZoneTrimNumber(NumberEntity):
 
     @callback
     def _handle_connection(self, connected: bool) -> None:
-        self._attr_available = connected
-        self.async_write_ha_state()
-        if connected:
+        # Unavailable on a drop. On reconnect, wait for the answer: an off zone
+        # replies with zone-off text, and showing the stale value until then
+        # would flap available/unavailable.
+        if not connected:
+            self._attr_available = False
+            self.async_write_ha_state()
+        else:
             self._client.request_query(f"{self._prefix}?")
 
     @callback
