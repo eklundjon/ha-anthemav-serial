@@ -29,3 +29,6 @@ htmlcov/
 *.log
 .storage/
 secrets.yaml
+
+# Local settings (device address for scripts/)
+.env

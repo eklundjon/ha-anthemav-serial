@@ -21,9 +21,9 @@ from .const import (
     CONF_ID,
     DOMAIN,
     NON_QUERYABLE_SUFFIXES,
-    SELECTABLE_SOURCES,
     SOUND_MODE_BY_NAME,
     SOUND_MODES,
+    TUNER_MODES,
     VOLUME_MAX,
     VOLUME_MIN,
     ZONE_1_ONLY_QUERY_SUFFIXES,
@@ -32,6 +32,7 @@ from .const import (
     ZONE_23_ONLY_QUERY_SUFFIXES,
     ZONE_EXTRA_ATTRS,
     ZONE_MAIN,
+    ZONE_OFF_TEXT,
     cmd_mute,
     cmd_power,
     cmd_sound_mode,
@@ -41,6 +42,7 @@ from .const import (
     cmd_volume_up,
     connection_signal,
     message_signal,
+    source_labels,
 )
 from .device import tuner_device_info, zone_device_info
 
@@ -51,16 +53,6 @@ _SOUND_MODE_VALUES = frozenset(SOUND_MODES.values())
 _LOGGER = logging.getLogger(__name__)
 
 PARALLEL_UPDATES = 0
-
-
-def _effective_sources(entry: ConfigEntry) -> dict[str, str]:
-    """Return source index → name, excluding hidden sources."""
-    hidden = set(entry.options.get("hidden_sources", []))
-    return {
-        idx: entry.options.get(f"source_{idx}", default_name)
-        for idx, default_name in SELECTABLE_SOURCES.items()
-        if idx not in hidden
-    }
 
 
 async def async_setup_entry(
@@ -88,9 +80,7 @@ class AnthemZoneEntity(MediaPlayerEntity):
         self._client = client
         self.zone = zone
         self._entry_id = entry.entry_id
-        self._zone_off_text = {
-            ZONE_MAIN: "Main Off", ZONE_2: "Zone2 Off", ZONE_3: "Zone3 Off"
-        }[zone]
+        self._zone_off_text = ZONE_OFF_TEXT[zone]
         device_id = entry.data[CONF_ID]
         self._attr_name = None  # the zone IS its sub-device
         self._attr_unique_id = f"{device_id}_zone{zone}"
@@ -114,7 +104,7 @@ class AnthemZoneEntity(MediaPlayerEntity):
             self._attr_sound_mode_list = list(SOUND_MODES.values())
 
         # Source maps built from options; rebuilt on entry reload.
-        self._sources = _effective_sources(entry)
+        self._sources = source_labels(entry.options)
         self._attr_source_list = list(self._sources.values())
         self._source_by_name = {name: idx for idx, name in self._sources.items()}
 
@@ -393,8 +383,8 @@ class AnthemZoneEntity(MediaPlayerEntity):
 _TUNER_SOURCE_ID = "4"
 # Messages that mean a zone stopped playing (so it's no longer on the tuner).
 _ZONE_POWER_OFF = {
-    "P1P0": ZONE_MAIN, "P2P0": ZONE_2, "P3P0": ZONE_3,
-    "Main Off": ZONE_MAIN, "Zone2 Off": ZONE_2, "Zone3 Off": ZONE_3,
+    **{f"P{zone}P0": zone for zone in ZONE_OFF_TEXT},
+    **{text: zone for zone, text in ZONE_OFF_TEXT.items()},
 }
 
 
@@ -449,8 +439,6 @@ class AnthemTunerEntity(MediaPlayerEntity):
     def media_title(self) -> str | None:
         return self._frequency
 
-    _TH_MODES = {"0": "Stereo", "1": "Hi-blend", "2": "Mono"}
-
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(
             async_dispatcher_connect(
@@ -501,7 +489,7 @@ class AnthemTunerEntity(MediaPlayerEntity):
             self._frequency = f"FM {m.group(1)} MHz"
             self._attr_available = True
         elif m := re.match(r"TH([012])$", message):
-            self._tuner_mode = self._TH_MODES[m.group(1)]
+            self._tuner_mode = TUNER_MODES[m.group(1)]
             self._attr_available = True
         else:
             _LOGGER.warning("Tuner: unrecognized message %r", message)

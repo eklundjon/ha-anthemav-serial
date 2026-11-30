@@ -4,3 +4,8 @@ target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "BLE"]
+
+[tool.ruff.lint.per-file-ignores]
+# Bench probes run by hand against the device: wide output tables, and catch-all
+# excepts so one bad reply doesn't end a capture.
+"scripts/*" = ["E501", "BLE001"]

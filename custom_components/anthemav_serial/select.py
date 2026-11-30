@@ -18,30 +18,21 @@ from .const import (
     FP_BRIGHTNESS,
     REC_MAIN_KEY,
     REC_MAIN_LABEL,
-    SELECTABLE_SOURCES,
     TUNER_MODES,
+    ZONE_MAIN,
+    ZONE_OFF_TEXT,
     cmd_fp_brightness,
     cmd_rec_source,
     cmd_tuner_mode,
     connection_signal,
     message_signal,
+    source_labels,
 )
 from .device import processor_device_info, tuner_device_info
 
 _LOGGER = logging.getLogger(__name__)
 
 PARALLEL_UPDATES = 0
-
-
-def _rec_source_labels(entry: ConfigEntry) -> dict[str, str]:
-    """Record-output source key -> label: Main plus the (renamed, non-hidden) inputs."""
-    hidden = set(entry.options.get("hidden_sources", []))
-    labels = {
-        idx: entry.options.get(f"source_{idx}", name)
-        for idx, name in SELECTABLE_SOURCES.items()
-        if idx not in hidden
-    }
-    return {REC_MAIN_KEY: REC_MAIN_LABEL, **labels}
 
 
 async def async_setup_entry(
@@ -144,13 +135,14 @@ class AnthemRecordSourceSelect(_AnthemSelectBase):
     _attr_entity_registry_enabled_default = False  # niche (record/tape routing)
 
     # Main-zone power-off — also how P4S? replies while main is off.
-    _POWER_OFF = frozenset({"P1P0", "Main Off", "Unit Off"})
+    _POWER_OFF = frozenset({"P1P0", ZONE_OFF_TEXT[ZONE_MAIN], "Unit Off"})
 
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
         self._attr_name = "Record output"
         self._attr_unique_id = f"{entry.data[CONF_ID]}_rec_source"
-        self._labels = _rec_source_labels(entry)
+        # Main (follow the main zone) plus the renamed, non-hidden inputs.
+        self._labels = {REC_MAIN_KEY: REC_MAIN_LABEL, **source_labels(entry.options)}
         self._attr_options = list(self._labels.values())
         self._by_label = {v: k for k, v in self._labels.items()}
         self._attr_current_option: str | None = None
