@@ -369,3 +369,34 @@ async def test_stop_cancels_query_task():
     await asyncio.sleep(0)
     await client.stop()
     assert client._query_task.done()
+
+
+# ── traffic capture (diagnostics) ──────────────────────────────────────────────
+
+async def test_traffic_records_sent_and_received_lines():
+    reader, writer = _make_stream(lines=[b"P1P0\n", b""])
+    client = await _connected_client(reader, writer)
+    client._running = True
+    await client.send("P1?")
+    await client._listen()
+
+    startup = client.traffic()["startup"]
+    assert [line.split(maxsplit=1)[1] for line in startup] == ["> P1?", "< P1P0"]
+    assert client.traffic()["recent"] == []
+
+
+async def test_traffic_keeps_startup_then_a_rolling_recent_window():
+    from custom_components.anthemav_serial import client as client_mod
+
+    client = AnthemClient("socket://host:4999", 9600)
+    total = client_mod.TRAFFIC_STARTUP_LINES + client_mod.TRAFFIC_RECENT_LINES + 50
+    for i in range(total):
+        client._record("<", f"M{i}")
+
+    traffic = client.traffic()
+    assert len(traffic["startup"]) == client_mod.TRAFFIC_STARTUP_LINES
+    assert traffic["startup"][0].endswith("< M0")
+    assert len(traffic["recent"]) == client_mod.TRAFFIC_RECENT_LINES
+    assert traffic["recent"][-1].endswith(f"< M{total - 1}")
+    # The oldest post-startup lines rolled off.
+    assert traffic["recent"][0].endswith(f"< M{total - client_mod.TRAFFIC_RECENT_LINES}")

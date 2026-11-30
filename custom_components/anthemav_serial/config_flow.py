@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import importlib
 import logging
-import re
 import urllib.parse
 from typing import Any
 from uuid import uuid4
@@ -31,6 +30,7 @@ from .const import (
     DEFAULT_ESPHOME_PORT,
     DEFAULT_NAME,
     DOMAIN,
+    IDENTITY_RE,
     SELECTABLE_SOURCES,
     TRIGGER_HANDBACK,
     VOLUME_MAX,
@@ -38,7 +38,6 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-_IDENTITY_RE = re.compile(r"^(.+?)\s+(v\d+\.\S+)\s+(.+)$")
 
 
 async def _probe(url: str, baudrate: int) -> tuple[str, str | None]:
@@ -52,13 +51,13 @@ async def _probe(url: str, baudrate: int) -> tuple[str, str | None]:
     try:
         # Match only a line shaped like the identity string, so an unsolicited
         # status push arriving first isn't mistaken for the reply.
-        identity = await client.query_one("?", match=lambda msg: bool(_IDENTITY_RE.match(msg)))
+        identity = await client.query_one("?", match=lambda msg: bool(IDENTITY_RE.match(msg)))
     finally:
         await client.stop()
 
     model = DEFAULT_NAME
     sw_version: str | None = None
-    if identity and (m := _IDENTITY_RE.match(identity)):
+    if identity and (m := IDENTITY_RE.match(identity)):
         model = m.group(1)
         sw_version = m.group(2)
     return model, sw_version
