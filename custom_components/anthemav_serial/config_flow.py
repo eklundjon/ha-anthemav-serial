@@ -30,11 +30,12 @@ from .const import (
     DEFAULT_ESPHOME_PORT,
     DEFAULT_NAME,
     DOMAIN,
-    IDENTITY_RE,
     SELECTABLE_SOURCES,
     TRIGGER_HANDBACK,
     VOLUME_MAX,
     VOLUME_MIN,
+    is_identity,
+    parse_identity,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -51,15 +52,14 @@ async def _probe(url: str, baudrate: int) -> tuple[str, str | None]:
     try:
         # Match only a line shaped like the identity string, so an unsolicited
         # status push arriving first isn't mistaken for the reply.
-        identity = await client.query_one("?", match=lambda msg: bool(IDENTITY_RE.match(msg)))
+        identity = await client.query_one("?", match=is_identity)
     finally:
         await client.stop()
 
     model = DEFAULT_NAME
     sw_version: str | None = None
-    if identity and (m := IDENTITY_RE.match(identity)):
-        model = m.group(1)
-        sw_version = m.group(2)
+    if identity and (parsed := parse_identity(identity)):
+        model, sw_version = parsed
     return model, sw_version
 
 _VOL_SELECTOR = selector.NumberSelector(
@@ -334,7 +334,9 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
             new_data = {**entry.data, CONF_URL: url, CONF_BAUDRATE: baudrate, CONF_MODEL: model}
             if sw_version is not None:
                 new_data[CONF_SW_VERSION] = sw_version
-            self.hass.config_entries.async_update_entry(entry, title=model, data=new_data)
+            # The title starts out as the model; keep it if the user renamed it.
+            title = model if entry.title == entry.data.get(CONF_MODEL) else entry.title
+            self.hass.config_entries.async_update_entry(entry, title=title, data=new_data)
             await self.hass.config_entries.async_reload(entry.entry_id)
             return self.async_abort(reason="reconfigure_successful")
 

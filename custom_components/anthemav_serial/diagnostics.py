@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .client import CONNECTION_ERRORS, AnthemClient
-from .const import CONF_ID, CONF_URL, DOMAIN, IDENTITY_RE
+from .const import CONF_ID, CONF_URL, DOMAIN, is_identity
 
 # CONF_ID is a random id on new entries, but "host:port" on entries migrated
 # from v1, so it is redacted along with the URL. The title is user-editable.
@@ -36,7 +36,7 @@ async def async_get_config_entry_diagnostics(
 
     # "?" is the documented identity query; it changes nothing on the device.
     try:
-        identity = await client.query_one("?", match=lambda msg: bool(IDENTITY_RE.match(msg)))
+        identity = await client.query_one("?", match=is_identity)
     except CONNECTION_ERRORS as err:
         identity = f"error: {type(err).__name__}: {err}"
 

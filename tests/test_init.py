@@ -172,3 +172,85 @@ async def test_sync_time_stacks_all_commands_in_one_send(hass, setup_integration
     assert any(p.startswith("STF") for p in parts)
     assert any(p.startswith("STD") for p in parts)
     assert any(p.startswith("STC") for p in parts)
+
+
+# ── Identity refresh at setup ──────────────────────────────────────────────────
+
+async def _setup_with_identity(hass, mock_client, *, title, model, sw_version, reply):
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from tests.conftest import ENTRY_DATA, MOCK_ID
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=title,
+        data={**ENTRY_DATA, "model": model, "sw_version": sw_version},
+        unique_id=MOCK_ID,
+        version=2,
+    )
+    entry.add_to_hass(hass)
+    mock_client.query_one = AsyncMock(return_value=reply)
+    with (
+        patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
+        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    return entry
+
+
+async def test_setup_repairs_a_model_stored_with_junk(hass, mock_client):
+    """An entry whose model picked up a glued-on status reply is fixed at setup,
+    along with its title (still the model) and the processor device."""
+    from homeassistant.helpers import device_registry as dr
+
+    from tests.conftest import MOCK_ID, MOCK_IDENTITY, MOCK_MODEL
+
+    entry = await _setup_with_identity(
+        hass, mock_client, title="P1A7AVM 50v", model="P1A7AVM 50v",
+        sw_version="v3.09", reply=MOCK_IDENTITY,
+    )
+
+    assert entry.data["model"] == MOCK_MODEL
+    assert entry.title == MOCK_MODEL
+    assert entry.state is ConfigEntryState.LOADED
+    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, MOCK_ID)})
+    assert device.model == MOCK_MODEL
+    assert device.name == MOCK_MODEL
+
+
+async def test_setup_follows_a_firmware_update_and_keeps_a_renamed_title(hass, mock_client):
+    from tests.conftest import MOCK_MODEL
+
+    entry = await _setup_with_identity(
+        hass, mock_client, title="Theater", model=MOCK_MODEL,
+        sw_version="v3.00", reply=f"{MOCK_MODEL} v3.09 Aug 21 2012-12:07:09",
+    )
+
+    assert entry.data["sw_version"] == "v3.09"
+    assert entry.title == "Theater"
+
+
+async def test_setup_keeps_the_stored_identity_without_a_reply(hass, mock_client):
+    entry = await _setup_with_identity(
+        hass, mock_client, title="Old", model="Old", sw_version="v1.00", reply=None,
+    )
+
+    assert (entry.title, entry.data["model"], entry.data["sw_version"]) == ("Old", "Old", "v1.00")
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_setup_leaves_an_unchanged_identity_alone(hass, mock_client):
+    from tests.conftest import MOCK_IDENTITY, MOCK_MODEL, MOCK_SW_VERSION
+
+    real_update = hass.config_entries.async_update_entry
+    with patch.object(
+        hass.config_entries, "async_update_entry", wraps=real_update
+    ) as update:
+        entry = await _setup_with_identity(
+            hass, mock_client, title="Theater", model=MOCK_MODEL,
+            sw_version=MOCK_SW_VERSION, reply=MOCK_IDENTITY,
+        )
+
+    assert entry.title == "Theater"
+    assert not any(c.kwargs.get("data") for c in update.call_args_list)
