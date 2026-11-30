@@ -6,8 +6,38 @@ DOMAIN = "anthemav_serial"
 
 DEFAULT_NAME = "Anthem AVM50"
 
-# The reply to "?": "<model> v<version> <rest>", e.g. "AVM 50v v2.xx ...".
+# The reply to "?": "<model> v<version> <build date>", e.g.
+# "AVM 50v v3.09 Aug 21 2012-12:07:09".
 IDENTITY_RE = re.compile(r"^(.+?)\s+(v\d+\.\S+)\s+(.+)$")
+# Gen1 model families. Used only to cut junk glued to the front of a model:
+# a reconfigure probe, racing the entry's own connection on a gateway that
+# accepts two clients, once read "P1A7AVM 50v v3.09 ..." (a P1A status reply
+# run into the identity line).
+_MODEL_RE = re.compile(r"(?:AVM ?\d+\w*|D[12]v?|MRX ?\d+\w*|Statement \w+)$")
+
+
+def parse_identity(reply: str) -> tuple[str, str] | None:
+    """(model, firmware) from a reply to "?", or None if it isn't one.
+
+    A model with a known family name preceded by non-blank junk ("P1A7AVM 50v")
+    loses the junk. Anything else, including models this doesn't know, is kept
+    as the device sent it.
+    """
+    m = IDENTITY_RE.match(reply)
+    if m is None:
+        return None
+    model = m.group(1)
+    for start in range(1, len(model)):
+        if model[start - 1].isspace():
+            break  # a blank in the prefix: a real name, not glued junk
+        if _MODEL_RE.match(model, start):
+            model = model[start:]
+            break
+    return model, m.group(2)
+
+
+def is_identity(reply: str) -> bool:
+    return IDENTITY_RE.match(reply) is not None
 CONF_URL = "url"
 CONF_BAUDRATE = "baudrate"
 CONF_ID = "id"

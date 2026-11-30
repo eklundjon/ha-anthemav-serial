@@ -265,6 +265,45 @@ async def test_reconfigure_swaps_connection_type(hass, config_entry):
     assert config_entry.data["id"] == MOCK_ID  # stable id preserved
 
 
+async def test_probe_drops_junk_glued_to_the_model(hass):
+    """A status reply run into the identity line must not end up in the model."""
+    result = await _add_via(
+        hass, "socket", {"host": MOCK_HOST, "port": MOCK_PORT},
+        _probe_client(identity=f"P1A7{MOCK_IDENTITY}"),
+    )
+    assert result["title"] == MOCK_MODEL
+    assert result["data"]["model"] == MOCK_MODEL
+
+
+@pytest.mark.parametrize(
+    ("title", "expected_title"),
+    [
+        ("P1A7AVM 50v", MOCK_MODEL),  # still the (bad) model: follows the new one
+        ("Theater", "Theater"),  # renamed by the user: kept
+    ],
+)
+async def test_reconfigure_keeps_a_user_set_title(hass, title, expected_title):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=title,
+        data={**ENTRY_DATA, "model": "P1A7AVM 50v"},
+        unique_id=MOCK_ID,
+        version=2,
+    )
+    entry.add_to_hass(hass)
+    with _patch_client(_probe_client()), patch(
+        "homeassistant.config_entries.ConfigEntries.async_reload", AsyncMock(return_value=True)
+    ):
+        result = await entry.start_reconfigure_flow(hass)
+        result = await _pick(hass, result["flow_id"], "serial")
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"device": "/dev/ttyUSB1", "baudrate": 9600}
+        )
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data["model"] == MOCK_MODEL
+    assert entry.title == expected_title
+
+
 # ── Options flow ───────────────────────────────────────────────────────────────
 
 async def test_options_flow_shows_form(hass, setup_integration):
@@ -490,6 +529,7 @@ async def test_options_flow_uses_stored_time_format_without_querying(
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
 
+    mock_client.query_one.reset_mock()  # setup's own identity query
     await hass.config_entries.options.async_init(entry.entry_id)
     mock_client.query_one.assert_not_called()
 

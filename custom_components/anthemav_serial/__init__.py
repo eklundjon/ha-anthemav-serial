@@ -14,9 +14,13 @@ from .client import CONNECTION_ERRORS, AnthemClient
 from .const import (
     CONF_BAUDRATE,
     CONF_ID,
+    CONF_MODEL,
+    CONF_SW_VERSION,
     CONF_URL,
     DEFAULT_BAUDRATE,
     DOMAIN,
+    is_identity,
+    parse_identity,
 )
 from .device import processor_device_info
 from .router import MessageRouter
@@ -128,6 +132,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             f"Could not connect to {entry.data[CONF_URL]}: {err}"
         ) from err
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = client
+    await _async_refresh_identity(hass, entry, client)
     # Register the processor before forwarding platforms. The zone, tuner and
     # headphone sub-devices all point `via_device` here, and the registry
     # resolves that link only as each child is created — a parent that shows up
@@ -140,6 +145,33 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     return True
+
+
+async def _async_refresh_identity(
+    hass: HomeAssistant, entry: ConfigEntry, client: AnthemClient
+) -> None:
+    """Re-read the model and firmware, so the device info follows a firmware
+    update and a model stored with junk in front of it gets repaired.
+
+    Runs before the update listener is registered, so it doesn't trigger a
+    reload. The title follows the model only if the user hasn't renamed it.
+    """
+    reply = await client.query_one("?", match=is_identity)
+    if reply is None or (parsed := parse_identity(reply)) is None:
+        return  # no answer: keep what setup stored
+    model, sw_version = parsed
+    if model == entry.data.get(CONF_MODEL) and sw_version == entry.data.get(CONF_SW_VERSION):
+        return
+    _LOGGER.info(
+        "%s reports %s %s (was %s %s)", entry.title, model, sw_version,
+        entry.data.get(CONF_MODEL), entry.data.get(CONF_SW_VERSION),
+    )
+    title = model if entry.title == entry.data.get(CONF_MODEL) else entry.title
+    hass.config_entries.async_update_entry(
+        entry,
+        title=title,
+        data={**entry.data, CONF_MODEL: model, CONF_SW_VERSION: sw_version},
+    )
 
 
 async def _async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
