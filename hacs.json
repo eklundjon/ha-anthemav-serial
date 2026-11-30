@@ -1,5 +1,4 @@
 {
   "name": "Anthem A/V Gen1 Serial",
-  "homeassistant": "2025.2.0",
-  "render_readme": false
+  "homeassistant": "2025.2.0"
 }

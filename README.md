@@ -260,7 +260,7 @@ See [docs/architecture.md](docs/architecture.md) for how the integration is put 
 When submitting a pull request, run the test suite locally before opening it:
 
 ```bash
-pip install -r requirements.test.txt
+pip install -r requirements_test.txt
 pytest tests/ -v
 ```
 

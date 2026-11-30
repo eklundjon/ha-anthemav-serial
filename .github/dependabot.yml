@@ -2,14 +2,11 @@ version: 2
 
 # Dependency update PRs. Security *alerts* work off the dependency graph and
 # don't need this file — this is only about routine version bumps.
-#
-# Mirrors ha-haikubox / ha-birdweather.
 updates:
-  # GitHub Actions used by the workflows in .github/workflows/.
-  # Worth having: two of them (hacs/action@main, home-assistant/actions/hassfest@master)
-  # deliberately track moving branches per their vendors' documented usage, so
-  # this at least keeps the pinned ones (actions/checkout, actions/setup-python)
-  # current and visible.
+  # GitHub Actions used by the workflows in .github/workflows/: the
+  # eklundjon/ha-workflows tag the test and release callers pin, plus
+  # actions/checkout. hacs/action@main and home-assistant/actions/hassfest@master
+  # deliberately track moving branches per their vendors' documented usage.
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
@@ -21,12 +18,14 @@ updates:
       actions:
         patterns: ["*"]
 
-  # Python test dependencies (requirements.test.txt).
+  # Python test dependencies: requirements_test.txt and requirements_ha_latest.txt.
+  # In practice this bumps two pins: ruff (the shared lint job reads it straight
+  # out of requirements_test.txt) and PHACC in requirements_ha_latest.txt, which
+  # moves CI's "HA latest" job to each new Home Assistant release. PHACC gets its
+  # own group so a Home Assistant bump that breaks something doesn't hold up ruff.
   #
-  # PHACC is deliberately unpinned there (it is pinned per-job in test.yaml
-  # instead), so in practice Dependabot's useful target here is the ruff pin —
-  # which the lint job reads straight out of requirements.test.txt, so a bump
-  # updates CI in the same PR.
+  # Dependabot resolves with the Python in .python-version. Keep that file at the
+  # "HA latest" job's Python.
   - package-ecosystem: pip
     directory: "/"
     schedule:
@@ -35,10 +34,12 @@ updates:
     commit-message:
       prefix: chore
     groups:
+      home-assistant:
+        patterns: ["pytest-homeassistant-custom-component"]
       python:
         patterns: ["*"]
     ignore:
-      # serialx appears in requirements.test.txt only to MIRROR manifest.json's
+      # serialx appears in requirements_test.txt only to MIRROR manifest.json's
       # runtime requirement — the manifest is the source of truth and
       # deliberately allows a range (>=1.7.3,<2). Letting Dependabot raise the
       # test pin would mean testing against a floor we don't ship, the same

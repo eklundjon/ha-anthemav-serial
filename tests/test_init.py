@@ -202,9 +202,7 @@ async def _setup_with_identity(hass, mock_client, *, title, model, sw_version, r
 async def test_setup_repairs_a_model_stored_with_junk(hass, mock_client):
     """An entry whose model picked up a glued-on status reply is fixed at setup,
     along with its title (still the model) and the processor device."""
-    from homeassistant.helpers import device_registry as dr
-
-    from tests.conftest import MOCK_ID, MOCK_IDENTITY, MOCK_MODEL
+    from tests.conftest import MOCK_ID, MOCK_IDENTITY, MOCK_MODEL, get_device
 
     entry = await _setup_with_identity(
         hass, mock_client, title="P1A7AVM 50v", model="P1A7AVM 50v",
@@ -214,7 +212,7 @@ async def test_setup_repairs_a_model_stored_with_junk(hass, mock_client):
     assert entry.data["model"] == MOCK_MODEL
     assert entry.title == MOCK_MODEL
     assert entry.state is ConfigEntryState.LOADED
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, MOCK_ID)})
+    device = get_device(hass, MOCK_ID)
     assert device.model == MOCK_MODEL
     assert device.name == MOCK_MODEL
 

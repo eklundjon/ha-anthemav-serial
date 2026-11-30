@@ -33,6 +33,24 @@ ENTRY_DATA = {
 }
 
 
+def get_device(hass, identifier: str):
+    """The registry device carrying (DOMAIN, identifier), or None.
+
+    device_registry.async_get_device raises from HA 2026.10 (identifiers are no
+    longer unique across config entries), its replacements don't exist on the
+    2025.2 minimum, and reading registry.devices as a mapping is deprecated too.
+    async_entries_for_config_entry works on both.
+    """
+    from homeassistant.helpers import device_registry as dr
+
+    registry = dr.async_get(hass)
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+            if (DOMAIN, identifier) in device.identifiers:
+                return device
+    return None
+
+
 # ── Required by HA 2021.6+: allow custom components to load during tests ───────
 
 @pytest.fixture(autouse=True)

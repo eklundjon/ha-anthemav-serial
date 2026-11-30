@@ -1,2 +1,2 @@
-# sync_time takes no fields; its name/description live in strings.json / translations.
+# sync_time takes no fields; its name/description live in translations/en.json.
 sync_time:

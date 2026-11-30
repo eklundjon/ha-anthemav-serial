@@ -1,6 +1,9 @@
 {
   "domain": "anthemav_serial",
   "name": "Anthem A/V Gen1 Serial",
+  "categories": [
+    "media_entertainment.speakers_audio"
+  ],
   "codeowners": [
     "@eklundjon"
   ],
