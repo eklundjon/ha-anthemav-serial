@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from homeassistant.components.media_player import MediaPlayerEntityFeature, MediaPlayerState
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -254,6 +255,19 @@ async def test_zone_combined_status_message(hass, setup_integration):
     assert state.attributes["is_volume_muted"] is False
     expected_vol = (-35.0 - VOLUME_MIN) / (VOLUME_MAX - VOLUME_MIN)
     assert abs(state.attributes["volume_level"] - expected_vol) < 0.001
+
+
+@pytest.mark.parametrize("reply", ["P2S5V-35.0M0", "P2X50V-35.0M0"])
+async def test_zone_combined_status_alone_means_on(hass, setup_integration, reply):
+    """Only an on zone sends the combined status, so it turns the zone on even
+    without a P{z}P1 first (an off zone answers P{z}? with zone-off text)."""
+    _, mock_client = setup_integration
+    mock_client._on_message(reply)
+    await hass.async_block_till_done()
+
+    state = hass.states.get(zone_entity_id(hass, ZONE_2))
+    assert state.state == MediaPlayerState.ON
+    assert state.attributes["source"] == "DVD1"
 
 
 # ── Zone: simulcast ────────────────────────────────────────────────────────────

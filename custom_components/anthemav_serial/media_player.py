@@ -289,12 +289,15 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
         # Combined zone status: P{z}S{source}V{vol}M{mute}[...] (response to P{z}?)
         # Zone 1 appends extra fields (e.g. D7 for decoder), so no $ anchor.
         # Simulcast variant: P{z}X{audio}{video}V{vol}M{mute}[...]
+        # Only an on zone sends it (an off one answers with zone-off text), so
+        # it also means the zone is on, P{z}P1 or not.
         if m := re.match(rf"P{z}S({self._src})V([+-]?\d+\.\d+)M([01])", message):
             self._source_id = m.group(1)
             self._attr_source = self._sources.get(self._source_id)
             db = float(m.group(2))
             self._attr_volume_level = self._scale_volume(db)
             self._attr_is_volume_muted = m.group(3) == "1"
+            self._attr_state = MediaPlayerState.ON
             self._attr_available = True
             changed = True
         elif m := re.match(rf"P{z}X([0-9c-j])[0-9c-j]V([+-]?\d+\.\d+)M([01])", message):
@@ -303,6 +306,7 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
             db = float(m.group(2))
             self._attr_volume_level = self._scale_volume(db)
             self._attr_is_volume_muted = m.group(3) == "1"
+            self._attr_state = MediaPlayerState.ON
             self._attr_available = True
             changed = True
 
