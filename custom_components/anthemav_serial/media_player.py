@@ -30,7 +30,6 @@ from .const import (
     ZONE_1_ONLY_QUERY_SUFFIXES,
     ZONE_2,
     ZONE_3,
-    ZONE_23_ONLY_QUERY_SUFFIXES,
     ZONE_EXTRA_ATTRS,
     ZONE_MAIN,
     ZONE_OFF_TEXT,
@@ -214,7 +213,6 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
                 suffix for _, suffix, _, _ in ZONE_EXTRA_ATTRS
                 if suffix not in NON_QUERYABLE_SUFFIXES
                 and (self.zone == ZONE_MAIN or suffix not in ZONE_1_ONLY_QUERY_SUFFIXES)
-                and (self.zone != ZONE_MAIN or suffix not in ZONE_23_ONLY_QUERY_SUFFIXES)
             ]
             # Paced here rather than through request_query: each send is a batch
             # of five, and the 0.5 s gap keeps the 64-byte buffer from overflowing.
@@ -349,14 +347,6 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
             self.async_write_ha_state()
         elif not changed and not recognized:
             _LOGGER.warning("Zone %s: unrecognized message %r", self.zone, message)
-
-    @property
-    def source_id(self) -> str | None:
-        """Active source character (e.g. '5'), or None if unknown.
-
-        Public accessor for the message router / tuner entity.
-        """
-        return self._source_id
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

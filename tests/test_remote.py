@@ -1,6 +1,8 @@
 """Tests for the remote platform."""
 from __future__ import annotations
 
+from unittest.mock import AsyncMock, patch
+
 from custom_components.anthemav_serial.const import ZONE_2, ZONE_3, ZONE_MAIN
 
 
@@ -112,6 +114,32 @@ async def test_num_repeats(hass, setup_integration):
     )
     assert mock_client.send.call_count == 3
     mock_client.send.assert_called_with("P1VMU")
+
+
+async def test_delay_goes_between_repeats_only(hass, setup_integration):
+    _, mock_client = setup_integration
+    with patch("custom_components.anthemav_serial.remote.asyncio.sleep", AsyncMock()) as sleep:
+        await hass.services.async_call(
+            "remote", "send_command",
+            {
+                "entity_id": remote_entity_id(hass, ZONE_MAIN),
+                "command": ["volume_up"], "num_repeats": 3, "delay_secs": 0.5,
+            },
+            blocking=True,
+        )
+    assert [c.args[0] for c in sleep.call_args_list] == [0.5, 0.5]
+
+
+async def test_current_source_meta_key_is_not_a_command(hass, setup_integration):
+    """"c" recalls the current source; it isn't an input to select."""
+    _, mock_client = setup_integration
+    mock_client.send.reset_mock()
+    await hass.services.async_call(
+        "remote", "send_command",
+        {"entity_id": remote_entity_id(hass, ZONE_MAIN), "command": ["source_c"]},
+        blocking=True,
+    )
+    mock_client.send.assert_not_called()
 
 
 async def test_unknown_command_logs_warning(hass, setup_integration, caplog):

@@ -6,7 +6,12 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-from homeassistant.components.remote import RemoteEntity
+from homeassistant.components.remote import (
+    ATTR_DELAY_SECS,
+    ATTR_NUM_REPEATS,
+    DEFAULT_DELAY_SECS,
+    RemoteEntity,
+)
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -16,7 +21,7 @@ from .client import AnthemClient
 from .const import (
     CONF_ID,
     DOMAIN,
-    SOURCES,
+    SELECTABLE_SOURCES,
     ZONE_2,
     ZONE_3,
     ZONE_MAIN,
@@ -86,7 +91,7 @@ def _resolve_command(zone: int, cmd: str) -> str | None:
         return f"P{zone}P0"
     if cmd.startswith("source_"):
         key = cmd[len("source_"):]
-        if key in SOURCES:
+        if key in SELECTABLE_SOURCES:  # not the "c" (current source) meta key
             return f"P{zone}S{key}"
     return None
 
@@ -161,9 +166,10 @@ class AnthemRemoteEntity(AnthemEntity, RemoteEntity):
         self.async_write_ha_state()
 
     async def async_send_command(self, command: Iterable[str], **kwargs: Any) -> None:
-        num_repeats: int = kwargs.get("num_repeats", 1)
-        delay_secs: float = kwargs.get("delay_secs", 0.0)
+        num_repeats: int = kwargs.get(ATTR_NUM_REPEATS, 1)
+        delay_secs: float = kwargs.get(ATTR_DELAY_SECS, DEFAULT_DELAY_SECS)
 
+        sends: list[str] = []
         for cmd in command:
             device_cmd = _resolve_command(self.zone, cmd)
             if device_cmd is None:
@@ -175,7 +181,10 @@ class AnthemRemoteEntity(AnthemEntity, RemoteEntity):
                     self.zone, cmd,
                 )
                 continue
-            for _ in range(num_repeats):
-                await self._client.send(device_cmd)
-                if delay_secs:
-                    await asyncio.sleep(delay_secs)
+            sends += [device_cmd] * num_repeats
+        # The delay goes between sends (it's what keeps a burst from
+        # overflowing the device's 64-byte buffer), not after the last one.
+        for i, device_cmd in enumerate(sends):
+            if i and delay_secs:
+                await asyncio.sleep(delay_secs)
+            await self._client.send(device_cmd)
