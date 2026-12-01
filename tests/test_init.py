@@ -87,7 +87,7 @@ _WEEKDAY_TO_ANTHEM = {
 async def test_sync_time_sends_correct_day(
     hass, setup_integration, weekday, expected_day
 ):
-    config_entry, mock_client = setup_integration
+    _config_entry, mock_client = setup_integration
     fake_now = datetime(2024, 1, 1 + weekday, 10, 30)  # Monday–Sunday
 
     with patch("custom_components.anthemav_serial.dt_util") as mock_dt:
@@ -158,7 +158,7 @@ async def test_sync_time_no_devices_raises(hass):
 
 async def test_sync_time_stacks_all_commands_in_one_send(hass, setup_integration):
     """All three sub-commands must arrive in a single semicolon-separated send."""
-    config_entry, mock_client = setup_integration
+    _config_entry, mock_client = setup_integration
     mock_client.send.reset_mock()  # ignore zone queries sent during setup
     fake_now = datetime(2024, 1, 1, 10, 0)  # Monday
 

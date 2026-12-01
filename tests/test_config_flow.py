@@ -399,14 +399,14 @@ async def test_reconfigure_keeps_a_user_set_title(hass, title, expected_title):
 # ── Options flow ───────────────────────────────────────────────────────────────
 
 async def test_options_flow_shows_form(hass, setup_integration):
-    config_entry, mock_client = setup_integration
+    config_entry, _mock_client = setup_integration
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
     assert result["type"] == FlowResultType.FORM
     assert result["step_id"] == "init"
 
 
 async def test_options_flow_saves_source_names(hass, setup_integration):
-    config_entry, mock_client = setup_integration
+    config_entry, _mock_client = setup_integration
     await hass.config_entries.options.async_init(config_entry.entry_id)
 
     result = await hass.config_entries.options.async_configure(
@@ -445,7 +445,7 @@ async def test_options_flow_saves_source_names(hass, setup_integration):
 
 
 async def test_options_flow_saves_hidden_sources(hass, setup_integration):
-    config_entry, mock_client = setup_integration
+    config_entry, _mock_client = setup_integration
     await hass.config_entries.options.async_init(config_entry.entry_id)
 
     user_input = {
@@ -477,7 +477,7 @@ async def test_options_flow_saves_hidden_sources(hass, setup_integration):
 
 
 async def test_options_flow_saves_vol_limits(hass, setup_integration):
-    config_entry, mock_client = setup_integration
+    config_entry, _mock_client = setup_integration
     await hass.config_entries.options.async_init(config_entry.entry_id)
 
     user_input = {
@@ -511,7 +511,7 @@ async def test_options_flow_saves_vol_limits(hass, setup_integration):
 
 async def test_options_flow_rejects_inverted_vol_limits(hass, setup_integration):
     """A zone whose min >= max is rejected with a form error, not saved."""
-    config_entry, mock_client = setup_integration
+    config_entry, _mock_client = setup_integration
     await hass.config_entries.options.async_init(config_entry.entry_id)
 
     user_input = {

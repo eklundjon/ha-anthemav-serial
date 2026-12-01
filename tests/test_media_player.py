@@ -394,7 +394,7 @@ async def test_zone_unrecognized_message_logs_warning(hass, setup_integration, c
 # ── Zone: commands ─────────────────────────────────────────────────────────────
 
 async def test_turn_on_sends_power_command(hass, setup_integration):
-    config_entry, mock_client = setup_integration
+    _config_entry, mock_client = setup_integration
     on_message = mock_client._on_message
     # Make entity available (OFF) so HA will dispatch to it.
     on_message("P1P0")
@@ -409,7 +409,7 @@ async def test_turn_on_sends_power_command(hass, setup_integration):
 
 
 async def test_turn_off_sends_power_command(hass, setup_integration):
-    config_entry, mock_client = setup_integration
+    _config_entry, mock_client = setup_integration
     on_message = mock_client._on_message
     on_message("P1P1")
     await hass.async_block_till_done()

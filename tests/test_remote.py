@@ -119,7 +119,7 @@ async def test_num_repeats(hass, setup_integration):
 
 
 async def test_delay_goes_between_repeats_only(hass, setup_integration):
-    _, mock_client = setup_integration
+    _, _mock_client = setup_integration
     with patch("custom_components.anthemav_serial.remote.asyncio.sleep", AsyncMock()) as sleep:
         await hass.services.async_call(
             "remote", "send_command",

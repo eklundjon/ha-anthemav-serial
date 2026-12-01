@@ -416,7 +416,7 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
                 "Probe of %s failed: %s: %s", redact_url(url), type(err).__name__, err
             )
             errors["base"] = "cannot_connect"
-        except Exception:  # noqa: BLE001
+        except Exception:
             _LOGGER.exception("Unexpected error probing %s", redact_url(url))
             errors["base"] = "unknown"
         else:
@@ -507,19 +507,22 @@ class AnthemSerialOptionsFlow(OptionsFlow):
                 # If trigger control is being turned off, hand the triggers back
                 # to their internal auto/condition control before reloading.
                 was_on = self.config_entry.options.get(CONF_TRIGGER_CONTROL, False)
-                if was_on and not user_input.get(CONF_TRIGGER_CONTROL, False):
-                    if (client := loaded_client(self.config_entry)) is not None:
-                        try:
-                            await client.send(TRIGGER_HANDBACK)
-                        except CONNECTION_ERRORS as err:
-                            # Don't block turning the option off. The triggers
-                            # stay under RS-232 control until this is resent.
-                            _LOGGER.warning(
-                                "Could not hand the triggers back to the processor (%s); "
-                                "they stay under RS-232 control until trigger control "
-                                "is turned on and off again with the device reachable",
-                                err,
-                            )
+                if (
+                    was_on
+                    and not user_input.get(CONF_TRIGGER_CONTROL, False)
+                    and (client := loaded_client(self.config_entry)) is not None
+                ):
+                    try:
+                        await client.send(TRIGGER_HANDBACK)
+                    except CONNECTION_ERRORS as err:
+                        # Don't block turning the option off. The triggers
+                        # stay under RS-232 control until this is resent.
+                        _LOGGER.warning(
+                            "Could not hand the triggers back to the processor (%s); "
+                            "they stay under RS-232 control until trigger control "
+                            "is turned on and off again with the device reachable",
+                            err,
+                        )
                 return self.async_create_entry(data=user_input)
 
         # On a validation re-show, prefill from the rejected input so the user's

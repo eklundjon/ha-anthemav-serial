@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
+from typing import ClassVar
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.config_entries import ConfigEntryState
@@ -18,7 +19,7 @@ from tests.conftest import MOCK_IDENTITY
 class FakeAnthem:
     """An AVM in standby: every zone off, otherwise silent but for "?"."""
 
-    REPLIES = {
+    REPLIES: ClassVar[dict[str, list[str]]] = {
         "?": [MOCK_IDENTITY],
         "P1P?": ["P1P0"],
         "P2P?": ["P2P0"],
