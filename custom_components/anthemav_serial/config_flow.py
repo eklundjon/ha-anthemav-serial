@@ -32,6 +32,7 @@ from .const import (
     DEFAULT_BAUDRATE,
     DEFAULT_ESPHOME_PORT,
     DOMAIN,
+    FOLLOW_MAIN_LABEL,
     SELECTABLE_SOURCES,
     TRIGGER_HANDBACK,
     VOLUME_MAX,
@@ -198,6 +199,39 @@ def _options_schema(
             vol.Optional(CONF_TRIGGER_CONTROL, default=trigger_control): bool,
         }
     )
+
+
+_SOURCE_NAME_FIELDS = frozenset(conf_source_name(key) for key in SELECTABLE_SOURCES)
+
+
+def _strip_source_names(user_input: dict[str, Any]) -> dict[str, Any]:
+    return {
+        k: (v.strip() if k in _SOURCE_NAME_FIELDS and isinstance(v, str) else v)
+        for k, v in user_input.items()
+    }
+
+
+def _source_name_errors(user_input: dict[str, Any]) -> dict[str, str]:
+    """Per-field errors for the input names. Names show up in pickers and are
+    mapped back to inputs by name, so a visible one must be non-empty, unique,
+    and not "Main" (Zone 2/3 and the record output's follow-Main option)."""
+    hidden = set(user_input.get(CONF_HIDDEN_SOURCES, []))
+    errors: dict[str, str] = {}
+    seen: set[str] = set()
+    for key in sorted(SELECTABLE_SOURCES):
+        field = conf_source_name(key)
+        name = user_input.get(field, SELECTABLE_SOURCES[key]).casefold()
+        if not name:
+            errors[field] = "source_name_empty"
+        elif key in hidden:
+            continue
+        elif name == FOLLOW_MAIN_LABEL.casefold():
+            errors[field] = "source_name_reserved"
+        elif name in seen:
+            errors[field] = "source_name_duplicate"
+        else:
+            seen.add(name)
+    return errors
 
 
 class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -406,6 +440,7 @@ class AnthemSerialOptionsFlow(OptionsFlow):
         errors: dict[str, str] = {}
 
         if user_input is not None:
+            user_input = _strip_source_names(user_input)
             # A zone whose min >= max would make the volume scaling divide by
             # zero (or invert) in the media_player, so reject it here.
             if any(
@@ -414,7 +449,8 @@ class AnthemSerialOptionsFlow(OptionsFlow):
                 for z in (1, 2, 3)
             ):
                 errors["base"] = "vol_min_not_below_max"
-            else:
+            errors.update(_source_name_errors(user_input))
+            if not errors:
                 # If trigger control is being turned off, hand the triggers back
                 # to their internal auto/condition control before reloading.
                 was_on = self.config_entry.options.get(CONF_TRIGGER_CONTROL, False)

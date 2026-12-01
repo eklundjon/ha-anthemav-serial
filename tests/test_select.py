@@ -65,6 +65,40 @@ async def test_record_source_queries_on_add(hass, setup_integration):
     assert "P4S?" in sent
 
 
+async def test_record_source_set_to_a_hidden_input_is_unknown(hass, mock_client):
+    """The reply is real, the input just isn't a choice: available, no option."""
+    from unittest.mock import AsyncMock, patch
+
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.anthemav_serial.const import DOMAIN
+    from tests.conftest import ENTRY_DATA, MOCK_MODEL
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, title=MOCK_MODEL, data=ENTRY_DATA,
+        options={"hidden_sources": ["3"]}, unique_id=MOCK_ID, version=2,
+    )
+    entry.add_to_hass(hass)
+    er.async_get(hass).async_get_or_create(
+        "select", DOMAIN, f"{MOCK_ID}_rec_source", config_entry=entry, disabled_by=None
+    )
+    with (
+        patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
+        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    eid = _eid(hass, f"{MOCK_ID}_rec_source")
+    mock_client._on_message("P4S3")  # Tape, hidden
+    await hass.async_block_till_done()
+    assert hass.states.get(eid).state == "unknown"
+    mock_client._on_message("P4S0")
+    await hass.async_block_till_done()
+    assert hass.states.get(eid).state == "CD"
+
+
 async def test_record_source_main_option(hass, setup_integration):
     _, mock_client = setup_integration
     mock_client._on_message("P4S1")  # device reports -> entity becomes available

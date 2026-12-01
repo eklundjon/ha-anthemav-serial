@@ -172,10 +172,10 @@ class AnthemRecordSourceSelect(_AnthemSelectBase):
     @callback
     def _handle_message(self, message: str) -> None:
         if m := (self._re_s.match(message) or self._re_x.match(message)):
+            # None for an input hidden in the options: known, just not one of
+            # the choices, so the select is available with no current option.
             option = self._labels.get(m.group(1))
-            if option is not None and (
-                option != self._attr_current_option or not self._attr_available
-            ):
+            if option != self._attr_current_option or not self._attr_available:
                 self._attr_current_option = option
                 self._attr_available = True
                 self.async_write_ha_state()

@@ -494,6 +494,68 @@ async def test_options_flow_rejects_inverted_vol_limits(hass, setup_integration)
     assert "zone1_vol_min" not in config_entry.options
 
 
+def _options_input(**overrides):
+    """A complete options submission: default names, nothing hidden, full ranges."""
+    from custom_components.anthemav_serial.const import SELECTABLE_SOURCES
+
+    data = {f"source_{k}": v for k, v in SELECTABLE_SOURCES.items()}
+    data.update(
+        hidden_sources=[],
+        zone1_vol_min=VOLUME_MIN, zone1_vol_max=VOLUME_MAX,
+        zone2_vol_min=ZONE23_VOLUME_MIN, zone2_vol_max=VOLUME_MAX,
+        zone3_vol_min=ZONE23_VOLUME_MIN, zone3_vol_max=VOLUME_MAX,
+        time_format_24hr=False,
+    )
+    data.update(overrides)
+    return data
+
+
+async def _submit_options(hass, entry, user_input):
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    return await hass.config_entries.options.async_configure(result["flow_id"], user_input)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "errors"),
+    [
+        ({"source_0": "  "}, {"source_0": "source_name_empty"}),
+        ({"source_0": "main"}, {"source_0": "source_name_reserved"}),
+        # The later of the two (in key order) is the one flagged.
+        ({"source_0": "DVD1"}, {"source_5": "source_name_duplicate"}),
+        ({"source_0": "dvd1 "}, {"source_5": "source_name_duplicate"}),
+    ],
+)
+async def test_options_flow_rejects_unusable_input_names(
+    hass, setup_integration, overrides, errors
+):
+    entry, _ = setup_integration
+    result = await _submit_options(hass, entry, _options_input(**overrides))
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == errors
+
+
+async def test_options_flow_lets_hidden_inputs_share_names(hass, setup_integration):
+    """A hidden input isn't in any picker, so its name can't collide. It
+    still needs one, since the hide list shows it."""
+    entry, _ = setup_integration
+    result = await _submit_options(
+        hass, entry, _options_input(source_0="DVD1", source_3="Main", hidden_sources=["0", "3"])
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+
+    result = await _submit_options(
+        hass, entry, _options_input(source_3="", hidden_sources=["3"])
+    )
+    assert result["errors"] == {"source_3": "source_name_empty"}
+
+
+async def test_options_flow_strips_input_names(hass, setup_integration):
+    entry, _ = setup_integration
+    result = await _submit_options(hass, entry, _options_input(source_0=" Blu-ray "))
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options["source_0"] == "Blu-ray"
+
+
 async def test_options_flow_queries_device_for_time_format_on_first_open(
     hass, setup_integration
 ):
