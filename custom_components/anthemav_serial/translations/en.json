@@ -59,6 +59,8 @@
       "cannot_connect": "Failed to connect — check the connection details",
       "unknown": "Unexpected error",
       "already_configured": "Another Anthem entry already uses this connection",
+      "invalid_host": "Enter a hostname or IP address, without a port or path",
+      "invalid_device": "Enter the serial device's path",
       "no_response": "Connected, but no Anthem answered. Check that it's plugged in, and the port's serial settings (9600 baud, 8N1 for AVM and Statement models)"
     },
     "abort": {

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import ipaddress
 import logging
 import urllib.parse
 from typing import Any
@@ -10,6 +11,7 @@ import voluptuous as vol
 from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
     ConfigEntry,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
@@ -84,13 +86,15 @@ _NETWORK_SCHEMES = ("socket", "rfc2217", "esphome")
 _MENU_OPTIONS = ["socket", "rfc2217", "esphome", "serial"]
 _DEFAULT_PORT = 4999  # common TCP serial-gateway port (e.g. Global Cache iTach)
 _DEFAULT_DEVICE = "/dev/ttyUSB0"
+_PORT = vol.All(int, vol.Range(min=1, max=65535))
+_BAUDRATE = vol.All(int, vol.Range(min=1))
 
 
 def _network_schema(host: str = "", port: int = _DEFAULT_PORT) -> vol.Schema:
     return vol.Schema(
         {
             vol.Required(CONF_HOST, default=host): str,
-            vol.Required(CONF_PORT, default=port): int,
+            vol.Required(CONF_PORT, default=port): _PORT,
         }
     )
 
@@ -101,7 +105,7 @@ def _esphome_schema(
     return vol.Schema(
         {
             vol.Required(CONF_HOST, default=host): str,
-            vol.Required(CONF_PORT, default=port): int,
+            vol.Required(CONF_PORT, default=port): _PORT,
             vol.Optional(
                 CONF_ENCRYPTION_KEY, description={"suggested_value": key}
             ): selector.TextSelector(
@@ -115,7 +119,7 @@ def _serial_schema(device: str = _DEFAULT_DEVICE, baudrate: int = DEFAULT_BAUDRA
     return vol.Schema(
         {
             vol.Required(CONF_DEVICE, default=device): str,
-            vol.Required(CONF_BAUDRATE, default=baudrate): int,
+            vol.Required(CONF_BAUDRATE, default=baudrate): _BAUDRATE,
         }
     )
 
@@ -127,12 +131,33 @@ def _parse_url(url: str) -> tuple[str, str, int | None, str]:
     without a known scheme is treated as a local serial device path.
     """
     for scheme in _NETWORK_SCHEMES:
-        prefix = f"{scheme}://"
-        if url.startswith(prefix):
-            address = url[len(prefix):].partition("?")[0]
-            host, _, port = address.partition(":")
-            return scheme, host, (int(port) if port.isdigit() else None), ""
+        if url.startswith(f"{scheme}://"):
+            parts = urllib.parse.urlsplit(url)
+            try:
+                port = parts.port
+            except ValueError:
+                port = None
+            return scheme, parts.hostname or "", port, ""
     return "serial", "", None, url
+
+
+def _network_url(scheme: str, host: str, port: int) -> str | None:
+    """The serialx URL for a host and port, or None if the host isn't usable
+    (empty, or carrying a port or path). An IPv6 address goes in brackets."""
+    host = host.strip().removeprefix("[").removesuffix("]")
+    if ":" in host:
+        try:
+            ipaddress.IPv6Address(host)
+        except ValueError:
+            return None
+        host = f"[{host}]"
+    url = f"{scheme}://{host}:{port}"
+    try:
+        parts = urllib.parse.urlsplit(url)
+        usable = bool(parts.hostname) and parts.port == port and not parts.path
+    except ValueError:
+        usable = False
+    return url if usable else None
 
 
 def _url_key(url: str) -> str:
@@ -290,13 +315,15 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             host, port = user_input[CONF_HOST], user_input[CONF_PORT]
             key = user_input.get(CONF_ENCRYPTION_KEY, "").strip()
-            url = f"esphome://{host}:{port}"
-            if key:
-                # The key is base64; a "+" would otherwise decode as a space.
-                url += "?" + urllib.parse.urlencode({"key": key})
-            result = await self._async_probe_and_finish(url, DEFAULT_BAUDRATE, errors)
-            if result is not None:
-                return result
+            if (url := _network_url("esphome", host, port)) is None:
+                errors[CONF_HOST] = "invalid_host"
+            else:
+                if key:
+                    # The key is base64; a "+" would otherwise decode as a space.
+                    url += "?" + urllib.parse.urlencode({"key": key})
+                result = await self._async_probe_and_finish(url, DEFAULT_BAUDRATE, errors)
+                if result is not None:
+                    return result
         else:
             host, port = self._network_defaults("esphome")
             key = ""
@@ -314,10 +341,12 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             host, port = user_input[CONF_HOST], user_input[CONF_PORT]
-            url = f"{scheme}://{host}:{port}"
-            result = await self._async_probe_and_finish(url, DEFAULT_BAUDRATE, errors)
-            if result is not None:
-                return result
+            if (url := _network_url(scheme, host, port)) is None:
+                errors[CONF_HOST] = "invalid_host"
+            else:
+                result = await self._async_probe_and_finish(url, DEFAULT_BAUDRATE, errors)
+                if result is not None:
+                    return result
         else:
             host, port = self._network_defaults(scheme)
         return self.async_show_form(
@@ -329,10 +358,13 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            device, baudrate = user_input[CONF_DEVICE], user_input[CONF_BAUDRATE]
-            result = await self._async_probe_and_finish(device, baudrate, errors)
-            if result is not None:
-                return result
+            device, baudrate = user_input[CONF_DEVICE].strip(), user_input[CONF_BAUDRATE]
+            if not device:
+                errors[CONF_DEVICE] = "invalid_device"
+            else:
+                result = await self._async_probe_and_finish(device, baudrate, errors)
+                if result is not None:
+                    return result
         else:
             device, baudrate = self._serial_defaults()
         return self.async_show_form(
@@ -372,6 +404,10 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_abort(reason="already_configured")
             errors["base"] = "already_configured"
             return None
+        # Reconfiguring onto the connection the entry already holds (a new
+        # ESPHome key or baud rate, say): a single-client gateway or a serial
+        # port would refuse the probe, so let go of it first.
+        released = await self._async_release_own_connection(url)
         try:
             identity = await _probe(url, baudrate)
         except CONNECTION_ERRORS as err:
@@ -379,16 +415,32 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
                 "Probe of %s failed: %s: %s", redact_url(url), type(err).__name__, err
             )
             errors["base"] = "cannot_connect"
-            return None
         except Exception:  # noqa: BLE001
             _LOGGER.exception("Unexpected error probing %s", redact_url(url))
             errors["base"] = "unknown"
+        else:
+            if identity is None:
+                errors["base"] = "no_response"
+            else:
+                model, sw_version = identity
+                return await self._async_finish(url, baudrate, model, sw_version)
+        if released is not None:
+            # Back on the old settings until the user gets the new ones right.
+            await self.hass.config_entries.async_setup(released.entry_id)
+        return None
+
+    async def _async_release_own_connection(self, url: str) -> ConfigEntry | None:
+        """Unload the entry being reconfigured if `url` reaches the connection
+        it holds. Returns the entry if it was unloaded."""
+        entry = self._reconfigure_entry()
+        if (
+            entry is None
+            or entry.state is not ConfigEntryState.LOADED
+            or _connection_target(entry.data.get(CONF_URL, "")) != _connection_target(url)
+        ):
             return None
-        if identity is None:
-            errors["base"] = "no_response"
-            return None
-        model, sw_version = identity
-        return await self._async_finish(url, baudrate, model, sw_version)
+        await self.hass.config_entries.async_unload(entry.entry_id)
+        return entry
 
     def _target_in_use(self, url: str) -> bool:
         """True if another entry already connects to the same port or device."""

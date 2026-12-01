@@ -11,6 +11,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.anthemav_serial.config_flow import (
     _async_esphome_supported,
     _connection_target,
+    _network_url,
     _parse_url,
     _url_key,
 )
@@ -282,6 +283,54 @@ def test_parse_url_splits_known_schemes():
     assert _parse_url("esphome://host:6053") == ("esphome", "host", 6053, "")
     assert _parse_url("esphome://host:6053?key=abc") == ("esphome", "host", 6053, "")
     assert _parse_url("/dev/ttyUSB0") == ("serial", "", None, "/dev/ttyUSB0")
+    assert _parse_url("socket://[fe80::1]:4999") == ("socket", "fe80::1", 4999, "")
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        ("gw.local", "socket://gw.local:4999"),
+        (" gw.local ", "socket://gw.local:4999"),
+        ("fe80::1", "socket://[fe80::1]:4999"),
+        ("[fe80::1]", "socket://[fe80::1]:4999"),
+        ("", None),
+        ("gw.local:4999", None),
+        ("gw.local/serial", None),
+        ("not::an:ip:v6:", None),
+    ],
+)
+def test_network_url(host, expected):
+    assert _network_url("socket", host, 4999) == expected
+
+
+async def test_socket_step_flags_an_unusable_host(hass):
+    client = _probe_client()
+    result = await _add_via(hass, "socket", {"host": "gw.local:4999", "port": 4999}, client)
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"host": "invalid_host"}
+    client.start.assert_not_called()
+
+
+async def test_serial_step_flags_a_blank_device(hass):
+    result = await _add_via(
+        hass, "serial", {"device": "  ", "baudrate": 9600}, _probe_client()
+    )
+    assert result["errors"] == {"device": "invalid_device"}
+
+
+@pytest.mark.parametrize(
+    ("step", "fields"),
+    [
+        ("socket", {"host": "gw.local", "port": 0}),
+        ("socket", {"host": "gw.local", "port": 65536}),
+        ("serial", {"device": "/dev/ttyUSB0", "baudrate": 0}),
+    ],
+)
+async def test_out_of_range_numbers_are_refused(hass, step, fields):
+    from homeassistant.data_entry_flow import InvalidData
+
+    with pytest.raises(InvalidData):
+        await _add_via(hass, step, fields, _probe_client())
 
 
 # ── Config flow: reconfigure (swap gateway) ──────────────────────────────────────
@@ -751,6 +800,70 @@ async def test_reconfigure_connection_error_keeps_entry(hass, config_entry):
     assert result["step_id"] == "socket"
     assert result["errors"] == {"base": "cannot_connect"}
     assert config_entry.data["url"] == MOCK_URL  # untouched on failure
+
+
+async def test_reconfigure_onto_its_own_connection_lets_go_of_it_first(
+    hass, setup_integration
+):
+    """A single-client gateway would refuse the probe while the entry holds it,
+    e.g. when only the ESPHome key or the baud rate changes."""
+    from homeassistant.config_entries import ConfigEntryState
+
+    entry, _ = setup_integration
+    states_at_probe = []
+    probe = _probe_client()
+    probe.start = AsyncMock(side_effect=lambda: states_at_probe.append(entry.state))
+    with _patch_client(probe):
+        result = await entry.start_reconfigure_flow(hass)
+        result = await _pick(hass, result["flow_id"], "socket")
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"host": MOCK_HOST, "port": MOCK_PORT}
+        )
+        await hass.async_block_till_done()
+
+    assert result["reason"] == "reconfigure_successful"
+    assert states_at_probe == [ConfigEntryState.NOT_LOADED]
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_failed_reconfigure_onto_its_own_connection_sets_the_entry_back_up(
+    hass, setup_integration
+):
+    from homeassistant.config_entries import ConfigEntryState
+
+    entry, _ = setup_integration
+    with _patch_client(_probe_client(start_error=OSError)):
+        result = await entry.start_reconfigure_flow(hass)
+        result = await _pick(hass, result["flow_id"], "socket")
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"host": MOCK_HOST, "port": MOCK_PORT}
+        )
+        await hass.async_block_till_done()
+
+    assert result["errors"] == {"base": "cannot_connect"}
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.data["url"] == MOCK_URL
+
+
+async def test_reconfigure_to_another_connection_keeps_the_entry_running(
+    hass, setup_integration
+):
+    from homeassistant.config_entries import ConfigEntryState
+
+    entry, _ = setup_integration
+    states_at_probe = []
+    probe = _probe_client()
+    probe.start = AsyncMock(side_effect=lambda: states_at_probe.append(entry.state))
+    with _patch_client(probe), patch(
+        "homeassistant.config_entries.ConfigEntries.async_reload", AsyncMock(return_value=True)
+    ):
+        result = await entry.start_reconfigure_flow(hass)
+        result = await _pick(hass, result["flow_id"], "socket")
+        await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"host": "10.0.0.5", "port": 4999}
+        )
+
+    assert states_at_probe == [ConfigEntryState.LOADED]
 
 
 async def test_reconfigure_refuses_another_entrys_connection(hass, config_entry):
