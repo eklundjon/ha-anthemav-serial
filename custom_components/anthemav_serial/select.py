@@ -14,7 +14,6 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from .client import AnthemClient
 from .const import (
     CONF_ID,
-    DOMAIN,
     FP_BRIGHTNESS,
     REC_MAIN_KEY,
     REC_MAIN_LABEL,
@@ -30,6 +29,7 @@ from .const import (
 )
 from .device import processor_device_info, tuner_device_info
 from .entity import AnthemEntity
+from .runtime import AnthemConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,10 +38,10 @@ PARALLEL_UPDATES = 0
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: AnthemConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    client: AnthemClient = hass.data[DOMAIN][entry.entry_id]
+    client = entry.runtime_data.client
     entities: list[SelectEntity] = [
         AnthemTunerModeSelect(client, entry),
         AnthemRecordSourceSelect(client, entry),
@@ -110,7 +110,7 @@ class AnthemTunerModeSelect(_AnthemSelectBase):
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
         self._attr_device_info = tuner_device_info(entry)
-        self._attr_name = "Mode"
+        self._attr_translation_key = "tuner_mode"
         self._attr_unique_id = f"{entry.data[CONF_ID]}_tuner_mode"
         self._attr_options = list(TUNER_MODES.values())
         self._by_label = {v: k for k, v in TUNER_MODES.items()}
@@ -130,7 +130,7 @@ class AnthemTunerModeSelect(_AnthemSelectBase):
                 self.async_write_ha_state()
 
     async def async_select_option(self, option: str) -> None:
-        await self._client.send(cmd_tuner_mode(self._by_label[option]))
+        await self._async_send(cmd_tuner_mode(self._by_label[option]))
         self._attr_current_option = option
         self.async_write_ha_state()
 
@@ -155,7 +155,7 @@ class AnthemRecordSourceSelect(_AnthemSelectBase):
 
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
-        self._attr_name = "Record output"
+        self._attr_translation_key = "record_output"
         self._attr_unique_id = f"{entry.data[CONF_ID]}_rec_source"
         # Main (follow the main zone) plus the renamed, non-hidden inputs.
         self._labels = {REC_MAIN_KEY: REC_MAIN_LABEL, **source_labels(entry.options)}
@@ -172,10 +172,10 @@ class AnthemRecordSourceSelect(_AnthemSelectBase):
     @callback
     def _handle_message(self, message: str) -> None:
         if m := (self._re_s.match(message) or self._re_x.match(message)):
+            # None for an input hidden in the options: known, just not one of
+            # the choices, so the select is available with no current option.
             option = self._labels.get(m.group(1))
-            if option is not None and (
-                option != self._attr_current_option or not self._attr_available
-            ):
+            if option != self._attr_current_option or not self._attr_available:
                 self._attr_current_option = option
                 self._attr_available = True
                 self.async_write_ha_state()
@@ -188,7 +188,7 @@ class AnthemRecordSourceSelect(_AnthemSelectBase):
             self._client.request_query("P4S?")
 
     async def async_select_option(self, option: str) -> None:
-        await self._client.send(cmd_rec_source(self._by_label[option]))
+        await self._async_send(cmd_rec_source(self._by_label[option]))
         self._attr_current_option = option
         self.async_write_ha_state()
 
@@ -205,7 +205,7 @@ class AnthemBrightnessSelect(_AnthemSelectBase, RestoreEntity):
 
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
-        self._attr_name = "Front panel brightness"
+        self._attr_translation_key = "panel_brightness"
         self._attr_unique_id = f"{entry.data[CONF_ID]}_fp_brightness"
         self._attr_options = list(FP_BRIGHTNESS.values())
         self._by_label = {v: k for k, v in FP_BRIGHTNESS.items()}
@@ -217,6 +217,6 @@ class AnthemBrightnessSelect(_AnthemSelectBase, RestoreEntity):
             self._attr_current_option = last.state
 
     async def async_select_option(self, option: str) -> None:
-        await self._client.send(cmd_fp_brightness(self._by_label[option]))
+        await self._async_send(cmd_fp_brightness(self._by_label[option]))
         self._attr_current_option = option
         self.async_write_ha_state()

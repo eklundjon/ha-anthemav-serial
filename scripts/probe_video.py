@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import os
 import re
 import time
@@ -99,10 +100,8 @@ class Probe:
             self._reader_task.cancel()
         if self._writer:
             self._writer.close()
-            try:
+            with contextlib.suppress(Exception):
                 await self._writer.wait_closed()
-            except Exception:
-                pass
 
 
 def _detect_source(status_lines: list[str]) -> str | None:

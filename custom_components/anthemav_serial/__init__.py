@@ -27,8 +27,9 @@ from .const import (
     is_identity,
     parse_identity,
 )
-from .device import AnthemRuntimeData, processor_device_info
+from .device import processor_device_info
 from .router import MessageRouter
+from .runtime import AnthemConfigEntry, AnthemRuntimeData
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,28 +51,34 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the domain-wide sync_time action once (not per config entry)."""
 
     async def _handle_sync_time(call: ServiceCall) -> None:
-        clients: dict[str, AnthemClient] = hass.data.get(DOMAIN, {})
-        if not clients:
-            raise ServiceValidationError("No Anthem device is loaded to sync")
+        entries: list[AnthemConfigEntry] = hass.config_entries.async_loaded_entries(DOMAIN)
+        if not entries:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="nothing_to_sync"
+            )
 
         now = dt_util.now()
         day_cmd = f"STD{_PYTHON_TO_ANTHEM_DAY[now.weekday()]}"
         failed: list[str] = []
-        for entry_id, client in clients.items():
-            entry = hass.config_entries.async_get_entry(entry_id)
-            use_24hr = bool(entry and entry.options.get(CONF_TIME_FORMAT_24HR, False))
+        for entry in entries:
+            use_24hr = entry.options.get(CONF_TIME_FORMAT_24HR, False)
             fmt_cmd = "STF1" if use_24hr else "STF0"
             time_str = now.strftime("%H:%M") if use_24hr else now.strftime("%I:%M%p")
-            _LOGGER.debug("Sync time on %s: %s;%s;STC%s", entry_id, fmt_cmd, day_cmd, time_str)
+            _LOGGER.debug(
+                "Sync time on %s: %s;%s;STC%s", entry.title, fmt_cmd, day_cmd, time_str
+            )
             # One unreachable processor mustn't keep the others from syncing.
             try:
-                await client.send(f"{fmt_cmd};{day_cmd};STC{time_str}")
+                await entry.runtime_data.client.send(f"{fmt_cmd};{day_cmd};STC{time_str}")
             except CONNECTION_ERRORS as err:
-                name = entry.title if entry else entry_id
-                _LOGGER.debug("Sync time on %s failed: %s", name, err)
-                failed.append(name)
+                _LOGGER.debug("Sync time on %s failed: %s", entry.title, err)
+                failed.append(entry.title)
         if failed:
-            raise HomeAssistantError(f"Could not sync the clock on {', '.join(failed)}")
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="sync_failed",
+                translation_placeholders={"names": ", ".join(failed)},
+            )
 
     hass.services.async_register(
         DOMAIN, SERVICE_SYNC_TIME, _handle_sync_time, schema=vol.Schema({})
@@ -127,7 +134,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: AnthemConfigEntry) -> bool:
     client = AnthemClient(
         url=entry.data[CONF_URL],
         baudrate=entry.data[CONF_BAUDRATE],
@@ -147,13 +154,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         raise ConfigEntryNotReady(
             f"Could not connect to {client.display_url}: {err}"
         ) from err
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = client
     try:
         await _async_finish_setup(hass, entry, client)
     except BaseException as err:
         # The client is connected and its tasks are running; nothing else would
         # stop them if setup ends here.
-        hass.data[DOMAIN].pop(entry.entry_id, None)
         await client.stop()
         if isinstance(err, CONNECTION_ERRORS):
             raise ConfigEntryNotReady(
@@ -179,7 +184,7 @@ async def _async_finish_setup(
     processor = dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id, **processor_device_info(entry)
     )
-    entry.runtime_data = AnthemRuntimeData(processor_device_id=processor.id)
+    entry.runtime_data = AnthemRuntimeData(client=client, processor_device_id=processor.id)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
 
@@ -214,11 +219,10 @@ async def _async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await hass.config_entries.async_reload(entry.entry_id)
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: AnthemConfigEntry) -> bool:
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
-        client: AnthemClient = hass.data[DOMAIN].pop(entry.entry_id)
-        await client.stop()
+        await entry.runtime_data.client.stop()
     return unloaded
 
 

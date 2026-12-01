@@ -13,6 +13,7 @@ from homeassistant.components.media_player import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -30,7 +31,6 @@ from .const import (
     ZONE_1_ONLY_QUERY_SUFFIXES,
     ZONE_2,
     ZONE_3,
-    ZONE_23_ONLY_QUERY_SUFFIXES,
     ZONE_EXTRA_ATTRS,
     ZONE_MAIN,
     ZONE_OFF_TEXT,
@@ -50,6 +50,7 @@ from .const import (
 )
 from .device import tuner_device_info, zone_device_info
 from .entity import AnthemEntity
+from .runtime import AnthemConfigEntry
 
 # Sound-mode names that map to a settable mode (Main zone). Used to decide
 # whether the live audio_fx value belongs in the curated sound_mode_list.
@@ -62,10 +63,10 @@ PARALLEL_UPDATES = 0
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: AnthemConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    client: AnthemClient = hass.data[DOMAIN][entry.entry_id]
+    client = entry.runtime_data.client
     zones = [AnthemZoneEntity(client, zone, entry) for zone in (ZONE_MAIN, ZONE_2, ZONE_3)]
     async_add_entities([*zones, AnthemTunerEntity(client, entry)])
 
@@ -214,7 +215,6 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
                 suffix for _, suffix, _, _ in ZONE_EXTRA_ATTRS
                 if suffix not in NON_QUERYABLE_SUFFIXES
                 and (self.zone == ZONE_MAIN or suffix not in ZONE_1_ONLY_QUERY_SUFFIXES)
-                and (self.zone != ZONE_MAIN or suffix not in ZONE_23_ONLY_QUERY_SUFFIXES)
             ]
             # Paced here rather than through request_query: each send is a batch
             # of five, and the 0.5 s gap keeps the 64-byte buffer from overflowing.
@@ -289,12 +289,15 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
         # Combined zone status: P{z}S{source}V{vol}M{mute}[...] (response to P{z}?)
         # Zone 1 appends extra fields (e.g. D7 for decoder), so no $ anchor.
         # Simulcast variant: P{z}X{audio}{video}V{vol}M{mute}[...]
+        # Only an on zone sends it (an off one answers with zone-off text), so
+        # it also means the zone is on, P{z}P1 or not.
         if m := re.match(rf"P{z}S({self._src})V([+-]?\d+\.\d+)M([01])", message):
             self._source_id = m.group(1)
             self._attr_source = self._sources.get(self._source_id)
             db = float(m.group(2))
             self._attr_volume_level = self._scale_volume(db)
             self._attr_is_volume_muted = m.group(3) == "1"
+            self._attr_state = MediaPlayerState.ON
             self._attr_available = True
             changed = True
         elif m := re.match(rf"P{z}X([0-9c-j])[0-9c-j]V([+-]?\d+\.\d+)M([01])", message):
@@ -303,6 +306,7 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
             db = float(m.group(2))
             self._attr_volume_level = self._scale_volume(db)
             self._attr_is_volume_muted = m.group(3) == "1"
+            self._attr_state = MediaPlayerState.ON
             self._attr_available = True
             changed = True
 
@@ -347,14 +351,6 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
             _LOGGER.warning("Zone %s: unrecognized message %r", self.zone, message)
 
     @property
-    def source_id(self) -> str | None:
-        """Active source character (e.g. '5'), or None if unknown.
-
-        Public accessor for the message router / tuner entity.
-        """
-        return self._source_id
-
-    @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return dict(self._extra_attrs)
 
@@ -366,35 +362,35 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
     # --- Commands ---
 
     async def async_turn_on(self) -> None:
-        await self._client.send(cmd_power(self.zone, True))
+        await self._async_send(cmd_power(self.zone, True))
 
     async def async_turn_off(self) -> None:
-        await self._client.send(cmd_power(self.zone, False))
+        await self._async_send(cmd_power(self.zone, False))
 
     async def async_set_volume_level(self, volume: float) -> None:
         db = volume * (self._vol_max - self._vol_min) + self._vol_min
-        await self._client.send(cmd_volume(self.zone, db))
+        await self._async_send(cmd_volume(self.zone, db))
 
     async def async_volume_up(self) -> None:
         # Use the device's native step rather than the base class's 10% nudge.
-        await self._client.send(cmd_volume_up(self.zone))
+        await self._async_send(cmd_volume_up(self.zone))
 
     async def async_volume_down(self) -> None:
-        await self._client.send(cmd_volume_down(self.zone))
+        await self._async_send(cmd_volume_down(self.zone))
 
     async def async_mute_volume(self, mute: bool) -> None:
-        await self._client.send(cmd_mute(self.zone, mute))
+        await self._async_send(cmd_mute(self.zone, mute))
 
     async def async_select_source(self, source: str) -> None:
         source_id = self._source_by_name.get(source)
         if source_id is None:
-            _LOGGER.warning(
-                "Zone %s: unknown source %r — known sources: %s",
-                self.zone, source, list(self._source_by_name),
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_source",
+                translation_placeholders={"source": source},
             )
-            return
         _LOGGER.debug("Zone %s: selecting source %r (id=%s)", self.zone, source, source_id)
-        await self._client.send(cmd_source(self.zone, source_id))
+        await self._async_send(cmd_source(self.zone, source_id))
         if source_id == FOLLOW_MAIN_KEY:
             # Every other source is echoed back, but P{z}SM isn't (checked on an
             # AVM 50v), so ask; the device then answers P{z}SM.
@@ -403,18 +399,17 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
     async def async_select_sound_mode(self, sound_mode: str) -> None:
         mode = SOUND_MODE_BY_NAME.get(sound_mode)
         if mode is None:
-            _LOGGER.warning(
-                "Zone %s: unknown sound mode %r — known: %s",
-                self.zone, sound_mode, list(SOUND_MODE_BY_NAME),
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_sound_mode",
+                translation_placeholders={"sound_mode": sound_mode},
             )
-            return
         if self._source_id is None:
             # P{z}E sets the effect for the active source, so we need to know it.
-            _LOGGER.warning(
-                "Zone %s: cannot set sound mode — active source unknown", self.zone
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="sound_mode_needs_source"
             )
-            return
-        await self._client.send(cmd_sound_mode(self.zone, self._source_id, mode))
+        await self._async_send(cmd_sound_mode(self.zone, self._source_id, mode))
 
 
 
@@ -545,7 +540,7 @@ class AnthemTunerEntity(AnthemEntity, MediaPlayerEntity):
             self.async_write_ha_state()
 
     async def async_media_next_track(self) -> None:
-        await self._client.send("T+")
+        await self._async_send("T+")
 
     async def async_media_previous_track(self) -> None:
-        await self._client.send("T-")
+        await self._async_send("T-")

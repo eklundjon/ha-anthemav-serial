@@ -1,6 +1,10 @@
 """Tests for the remote platform."""
 from __future__ import annotations
 
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
 from custom_components.anthemav_serial.const import ZONE_2, ZONE_3, ZONE_MAIN
 
 
@@ -114,18 +118,51 @@ async def test_num_repeats(hass, setup_integration):
     mock_client.send.assert_called_with("P1VMU")
 
 
-async def test_unknown_command_logs_warning(hass, setup_integration, caplog):
-    _, mock_client = setup_integration
-    mock_client.send.reset_mock()
-    import logging
-    with caplog.at_level(logging.WARNING):
+async def test_delay_goes_between_repeats_only(hass, setup_integration):
+    _, _mock_client = setup_integration
+    with patch("custom_components.anthemav_serial.remote.asyncio.sleep", AsyncMock()) as sleep:
         await hass.services.async_call(
             "remote", "send_command",
-            {"entity_id": remote_entity_id(hass, ZONE_MAIN), "command": ["not_a_command"]},
+            {
+                "entity_id": remote_entity_id(hass, ZONE_MAIN),
+                "command": ["volume_up"], "num_repeats": 3, "delay_secs": 0.5,
+            },
+            blocking=True,
+        )
+    assert [c.args[0] for c in sleep.call_args_list] == [0.5, 0.5]
+
+
+async def test_current_source_meta_key_is_not_a_command(hass, setup_integration):
+    """"c" recalls the current source; it isn't an input to select."""
+    from homeassistant.exceptions import ServiceValidationError
+
+    _, mock_client = setup_integration
+    mock_client.send.reset_mock()
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "remote", "send_command",
+            {"entity_id": remote_entity_id(hass, ZONE_MAIN), "command": ["source_c"]},
             blocking=True,
         )
     mock_client.send.assert_not_called()
-    assert "unknown command" in caplog.text.lower()
+
+
+async def test_unknown_command_is_refused_before_anything_is_sent(hass, setup_integration):
+    from homeassistant.exceptions import ServiceValidationError
+
+    _, mock_client = setup_integration
+    mock_client.send.reset_mock()
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            "remote", "send_command",
+            {
+                "entity_id": remote_entity_id(hass, ZONE_MAIN),
+                "command": ["volume_up", "not_a_command"],
+            },
+            blocking=True,
+        )
+    mock_client.send.assert_not_called()
+    assert str(err.value) == "Unknown remote command not_a_command. See the README for the list"
 
 
 async def test_turn_on_sends_power_on(hass, setup_integration):

@@ -7,19 +7,19 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
+from typing import ClassVar
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.config_entries import ConfigEntryState
 
 import custom_components.anthemav_serial.client as client_mod
-from custom_components.anthemav_serial.const import DOMAIN
 from tests.conftest import MOCK_IDENTITY
 
 
 class FakeAnthem:
     """An AVM in standby: every zone off, otherwise silent but for "?"."""
 
-    REPLIES = {
+    REPLIES: ClassVar[dict[str, list[str]]] = {
         "?": [MOCK_IDENTITY],
         "P1P?": ["P1P0"],
         "P2P?": ["P2P0"],
@@ -68,7 +68,7 @@ async def test_startup_sends_each_query_once(hass, config_entry, monkeypatch):
     ):
         await hass.config_entries.async_setup(config_entry.entry_id)
         await hass.async_block_till_done()
-        client = hass.data[DOMAIN][config_entry.entry_id]
+        client = config_entry.runtime_data.client
         release.set()
         await client._query_queue.join()
         await hass.async_block_till_done()

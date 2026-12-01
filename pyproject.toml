@@ -3,7 +3,14 @@ line-length = 100
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "BLE"]
+select = ["E", "F", "W", "I", "UP", "BLE", "B", "ASYNC", "SIM", "RUF", "G"]
+ignore = [
+    # En dashes, arrows and "×" in comments and messages are deliberate.
+    "RUF001", "RUF002", "RUF003",
+    # query_one's timeout is applied with asyncio.wait_for on purpose: a
+    # timeout returns None rather than raising.
+    "ASYNC109",
+]
 
 [tool.ruff.lint.per-file-ignores]
 # Bench probes run by hand against the device: wide output tables, and catch-all

@@ -30,6 +30,51 @@ async def test_no_entity_polls(hass, setup_integration):
     assert [e.entity_id for e in entities if e.should_poll] == []
 
 
+async def test_every_translation_key_has_a_name(hass, config_entry, mock_client):
+    """A key missing from en.json leaves the entity with no name at all."""
+    import json
+    from pathlib import Path
+
+    import custom_components.anthemav_serial as integration
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, title=MOCK_MODEL, data={**ENTRY_DATA, "id": "t"},
+        options={"trigger_control": True}, unique_id="t", version=2,
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
+        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    names = json.loads(
+        (Path(integration.__file__).parent / "translations" / "en.json").read_text()
+    )["entity"]
+    entities = [e for p in async_get_platforms(hass, DOMAIN) for e in p.entities.values()]
+    keyed = [(e.platform.domain, e.translation_key) for e in entities if e.translation_key]
+    assert keyed
+    assert [k for k in keyed if k[1] not in names.get(k[0], {})] == []
+
+
+@pytest.mark.parametrize(
+    ("unique_id", "friendly_name"),
+    [
+        (f"{MOCK_ID}_hp_mute", f"{MOCK_MODEL} Headphone Mute"),
+        (f"{MOCK_ID}_zone1_level_front", f"{MOCK_MODEL} Main Front level"),
+        (f"{MOCK_ID}_zone2_bass", f"{MOCK_MODEL} Zone 2 Bass"),
+        (f"{MOCK_ID}_tuner_mode", f"{MOCK_MODEL} Tuner Mode"),
+        (f"{MOCK_ID}_fp_brightness", f"{MOCK_MODEL} Front panel brightness"),
+    ],
+)
+async def test_entity_names_come_from_translations(
+    hass, setup_integration, unique_id, friendly_name
+):
+    state = hass.states.get(_eid(hass, unique_id))
+    assert state.attributes["friendly_name"] == friendly_name
+
+
 @pytest.mark.parametrize(
     ("unique_id", "reply"),
     [

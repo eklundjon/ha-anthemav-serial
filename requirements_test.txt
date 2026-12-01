@@ -11,8 +11,6 @@
 #     .venv/bin/python -m pytest
 #
 pytest
-#
-pytest
 pytest-asyncio
 pytest-cov
 pytest-homeassistant-custom-component

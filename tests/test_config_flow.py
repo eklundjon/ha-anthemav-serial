@@ -11,6 +11,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.anthemav_serial.config_flow import (
     _async_esphome_supported,
     _connection_target,
+    _network_url,
     _parse_url,
     _url_key,
 )
@@ -282,6 +283,54 @@ def test_parse_url_splits_known_schemes():
     assert _parse_url("esphome://host:6053") == ("esphome", "host", 6053, "")
     assert _parse_url("esphome://host:6053?key=abc") == ("esphome", "host", 6053, "")
     assert _parse_url("/dev/ttyUSB0") == ("serial", "", None, "/dev/ttyUSB0")
+    assert _parse_url("socket://[fe80::1]:4999") == ("socket", "fe80::1", 4999, "")
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        ("gw.local", "socket://gw.local:4999"),
+        (" gw.local ", "socket://gw.local:4999"),
+        ("fe80::1", "socket://[fe80::1]:4999"),
+        ("[fe80::1]", "socket://[fe80::1]:4999"),
+        ("", None),
+        ("gw.local:4999", None),
+        ("gw.local/serial", None),
+        ("not::an:ip:v6:", None),
+    ],
+)
+def test_network_url(host, expected):
+    assert _network_url("socket", host, 4999) == expected
+
+
+async def test_socket_step_flags_an_unusable_host(hass):
+    client = _probe_client()
+    result = await _add_via(hass, "socket", {"host": "gw.local:4999", "port": 4999}, client)
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"host": "invalid_host"}
+    client.start.assert_not_called()
+
+
+async def test_serial_step_flags_a_blank_device(hass):
+    result = await _add_via(
+        hass, "serial", {"device": "  ", "baudrate": 9600}, _probe_client()
+    )
+    assert result["errors"] == {"device": "invalid_device"}
+
+
+@pytest.mark.parametrize(
+    ("step", "fields"),
+    [
+        ("socket", {"host": "gw.local", "port": 0}),
+        ("socket", {"host": "gw.local", "port": 65536}),
+        ("serial", {"device": "/dev/ttyUSB0", "baudrate": 0}),
+    ],
+)
+async def test_out_of_range_numbers_are_refused(hass, step, fields):
+    from homeassistant.data_entry_flow import InvalidData
+
+    with pytest.raises(InvalidData):
+        await _add_via(hass, step, fields, _probe_client())
 
 
 # ── Config flow: reconfigure (swap gateway) ──────────────────────────────────────
@@ -350,14 +399,14 @@ async def test_reconfigure_keeps_a_user_set_title(hass, title, expected_title):
 # ── Options flow ───────────────────────────────────────────────────────────────
 
 async def test_options_flow_shows_form(hass, setup_integration):
-    config_entry, mock_client = setup_integration
+    config_entry, _mock_client = setup_integration
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
     assert result["type"] == FlowResultType.FORM
     assert result["step_id"] == "init"
 
 
 async def test_options_flow_saves_source_names(hass, setup_integration):
-    config_entry, mock_client = setup_integration
+    config_entry, _mock_client = setup_integration
     await hass.config_entries.options.async_init(config_entry.entry_id)
 
     result = await hass.config_entries.options.async_configure(
@@ -396,7 +445,7 @@ async def test_options_flow_saves_source_names(hass, setup_integration):
 
 
 async def test_options_flow_saves_hidden_sources(hass, setup_integration):
-    config_entry, mock_client = setup_integration
+    config_entry, _mock_client = setup_integration
     await hass.config_entries.options.async_init(config_entry.entry_id)
 
     user_input = {
@@ -428,7 +477,7 @@ async def test_options_flow_saves_hidden_sources(hass, setup_integration):
 
 
 async def test_options_flow_saves_vol_limits(hass, setup_integration):
-    config_entry, mock_client = setup_integration
+    config_entry, _mock_client = setup_integration
     await hass.config_entries.options.async_init(config_entry.entry_id)
 
     user_input = {
@@ -462,7 +511,7 @@ async def test_options_flow_saves_vol_limits(hass, setup_integration):
 
 async def test_options_flow_rejects_inverted_vol_limits(hass, setup_integration):
     """A zone whose min >= max is rejected with a form error, not saved."""
-    config_entry, mock_client = setup_integration
+    config_entry, _mock_client = setup_integration
     await hass.config_entries.options.async_init(config_entry.entry_id)
 
     user_input = {
@@ -492,6 +541,68 @@ async def test_options_flow_rejects_inverted_vol_limits(hass, setup_integration)
     assert result["type"] == FlowResultType.FORM
     assert result["errors"] == {"base": "vol_min_not_below_max"}
     assert "zone1_vol_min" not in config_entry.options
+
+
+def _options_input(**overrides):
+    """A complete options submission: default names, nothing hidden, full ranges."""
+    from custom_components.anthemav_serial.const import SELECTABLE_SOURCES
+
+    data = {f"source_{k}": v for k, v in SELECTABLE_SOURCES.items()}
+    data.update(
+        hidden_sources=[],
+        zone1_vol_min=VOLUME_MIN, zone1_vol_max=VOLUME_MAX,
+        zone2_vol_min=ZONE23_VOLUME_MIN, zone2_vol_max=VOLUME_MAX,
+        zone3_vol_min=ZONE23_VOLUME_MIN, zone3_vol_max=VOLUME_MAX,
+        time_format_24hr=False,
+    )
+    data.update(overrides)
+    return data
+
+
+async def _submit_options(hass, entry, user_input):
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    return await hass.config_entries.options.async_configure(result["flow_id"], user_input)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "errors"),
+    [
+        ({"source_0": "  "}, {"source_0": "source_name_empty"}),
+        ({"source_0": "main"}, {"source_0": "source_name_reserved"}),
+        # The later of the two (in key order) is the one flagged.
+        ({"source_0": "DVD1"}, {"source_5": "source_name_duplicate"}),
+        ({"source_0": "dvd1 "}, {"source_5": "source_name_duplicate"}),
+    ],
+)
+async def test_options_flow_rejects_unusable_input_names(
+    hass, setup_integration, overrides, errors
+):
+    entry, _ = setup_integration
+    result = await _submit_options(hass, entry, _options_input(**overrides))
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == errors
+
+
+async def test_options_flow_lets_hidden_inputs_share_names(hass, setup_integration):
+    """A hidden input isn't in any picker, so its name can't collide. It
+    still needs one, since the hide list shows it."""
+    entry, _ = setup_integration
+    result = await _submit_options(
+        hass, entry, _options_input(source_0="DVD1", source_3="Main", hidden_sources=["0", "3"])
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+
+    result = await _submit_options(
+        hass, entry, _options_input(source_3="", hidden_sources=["3"])
+    )
+    assert result["errors"] == {"source_3": "source_name_empty"}
+
+
+async def test_options_flow_strips_input_names(hass, setup_integration):
+    entry, _ = setup_integration
+    result = await _submit_options(hass, entry, _options_input(source_0=" Blu-ray "))
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options["source_0"] == "Blu-ray"
 
 
 async def test_options_flow_queries_device_for_time_format_on_first_open(
@@ -610,10 +721,10 @@ def test_esphome_key_is_a_password_field():
 
 
 async def test_options_flow_opens_when_entry_not_set_up(hass, config_entry):
-    """A failed/retrying setup leaves no client in hass.data; the options flow
-    must still render its form instead of 500-ing with a KeyError."""
-    # config_entry is added to hass but never set up, so hass.data[DOMAIN] is
-    # absent — exactly the state after a transient connect failure.
+    """A failed/retrying setup leaves no client on the entry; the options flow
+    must still render its form instead of 500-ing."""
+    # config_entry is added to hass but never set up, so it has no runtime
+    # data — exactly the state after a transient connect failure.
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
     assert result["type"] == FlowResultType.FORM
 
@@ -689,6 +800,70 @@ async def test_reconfigure_connection_error_keeps_entry(hass, config_entry):
     assert result["step_id"] == "socket"
     assert result["errors"] == {"base": "cannot_connect"}
     assert config_entry.data["url"] == MOCK_URL  # untouched on failure
+
+
+async def test_reconfigure_onto_its_own_connection_lets_go_of_it_first(
+    hass, setup_integration
+):
+    """A single-client gateway would refuse the probe while the entry holds it,
+    e.g. when only the ESPHome key or the baud rate changes."""
+    from homeassistant.config_entries import ConfigEntryState
+
+    entry, _ = setup_integration
+    states_at_probe = []
+    probe = _probe_client()
+    probe.start = AsyncMock(side_effect=lambda: states_at_probe.append(entry.state))
+    with _patch_client(probe):
+        result = await entry.start_reconfigure_flow(hass)
+        result = await _pick(hass, result["flow_id"], "socket")
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"host": MOCK_HOST, "port": MOCK_PORT}
+        )
+        await hass.async_block_till_done()
+
+    assert result["reason"] == "reconfigure_successful"
+    assert states_at_probe == [ConfigEntryState.NOT_LOADED]
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_failed_reconfigure_onto_its_own_connection_sets_the_entry_back_up(
+    hass, setup_integration
+):
+    from homeassistant.config_entries import ConfigEntryState
+
+    entry, _ = setup_integration
+    with _patch_client(_probe_client(start_error=OSError)):
+        result = await entry.start_reconfigure_flow(hass)
+        result = await _pick(hass, result["flow_id"], "socket")
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"host": MOCK_HOST, "port": MOCK_PORT}
+        )
+        await hass.async_block_till_done()
+
+    assert result["errors"] == {"base": "cannot_connect"}
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.data["url"] == MOCK_URL
+
+
+async def test_reconfigure_to_another_connection_keeps_the_entry_running(
+    hass, setup_integration
+):
+    from homeassistant.config_entries import ConfigEntryState
+
+    entry, _ = setup_integration
+    states_at_probe = []
+    probe = _probe_client()
+    probe.start = AsyncMock(side_effect=lambda: states_at_probe.append(entry.state))
+    with _patch_client(probe), patch(
+        "homeassistant.config_entries.ConfigEntries.async_reload", AsyncMock(return_value=True)
+    ):
+        result = await entry.start_reconfigure_flow(hass)
+        result = await _pick(hass, result["flow_id"], "socket")
+        await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"host": "10.0.0.5", "port": 4999}
+        )
+
+    assert states_at_probe == [ConfigEntryState.LOADED]
 
 
 async def test_reconfigure_refuses_another_entrys_connection(hass, config_entry):

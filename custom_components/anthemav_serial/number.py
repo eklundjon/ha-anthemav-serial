@@ -15,7 +15,6 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .client import AnthemClient
 from .const import (
     CONF_ID,
-    DOMAIN,
     HP_BALANCE_MAX,
     HP_BALANCE_MIN,
     HP_BALANCE_STEP,
@@ -58,6 +57,7 @@ from .const import (
 )
 from .device import headphone_device_info, zone_device_info
 from .entity import AnthemEntity
+from .runtime import AnthemConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -71,8 +71,7 @@ _TUNE = "mdi:tune-vertical"
 
 
 class _Trim(NamedTuple):
-    name: str
-    uid: str           # appended to "zone{z}_" for the unique_id
+    uid: str           # appended to "zone{z}_" for the unique_id; also the translation key
     prefix: str        # command + reply prefix, e.g. "P1BM", "P1VF", "P2L"
     native_min: float
     native_max: float
@@ -95,34 +94,34 @@ _ZBAL = (ZONE_BALANCE_MIN, ZONE_BALANCE_MAX, ZONE_BALANCE_STEP)
 # niche and ship disabled-by-default.
 _OFF = {"enabled_default": False}
 _MAIN_TRIMS: list[_Trim] = [
-    _Trim("Bass", "bass", "P1BM", *_TONE),
-    _Trim("Treble", "treble", "P1TM", *_TONE),
-    _Trim("Balance", "balance", "P1LM", *_BAL),
-    _Trim("Front level", "level_front", "P1VF", *_LEVEL, icon=_SPEAKER),
-    _Trim("Center level", "level_center", "P1VC", *_LEVEL, icon=_SPEAKER),
-    _Trim("Surround level", "level_surround", "P1VR", *_LEVEL, icon=_SPEAKER),
-    _Trim("Back level", "level_back", "P1VB", *_LEVEL, icon=_SPEAKER),
-    _Trim("Sub level", "level_sub", "P1VS", *_SUB, icon=_SPEAKER),
-    _Trim("LFE level", "level_lfe", "P1VL", *_LFE, icon=_SPEAKER),
-    _Trim("Front bass", "bass_front", "P1BF", *_TONE, **_OFF),
-    _Trim("Center bass", "bass_center", "P1BC", *_TONE, **_OFF),
-    _Trim("Surround bass", "bass_surround", "P1BR", *_TONE, **_OFF),
-    _Trim("Back bass", "bass_back", "P1BB", *_TONE, **_OFF),
-    _Trim("Front treble", "treble_front", "P1TF", *_TONE, **_OFF),
-    _Trim("Center treble", "treble_center", "P1TC", *_TONE, **_OFF),
-    _Trim("Surround treble", "treble_surround", "P1TR", *_TONE, **_OFF),
-    _Trim("Back treble", "treble_back", "P1TB", *_TONE, **_OFF),
-    _Trim("Front balance", "balance_front", "P1LF", *_BAL, **_OFF),
-    _Trim("Surround balance", "balance_surround", "P1LR", *_BAL, **_OFF),
-    _Trim("Back balance", "balance_back", "P1LB", *_BAL, **_OFF),
+    _Trim("bass", "P1BM", *_TONE),
+    _Trim("treble", "P1TM", *_TONE),
+    _Trim("balance", "P1LM", *_BAL),
+    _Trim("level_front", "P1VF", *_LEVEL, icon=_SPEAKER),
+    _Trim("level_center", "P1VC", *_LEVEL, icon=_SPEAKER),
+    _Trim("level_surround", "P1VR", *_LEVEL, icon=_SPEAKER),
+    _Trim("level_back", "P1VB", *_LEVEL, icon=_SPEAKER),
+    _Trim("level_sub", "P1VS", *_SUB, icon=_SPEAKER),
+    _Trim("level_lfe", "P1VL", *_LFE, icon=_SPEAKER),
+    _Trim("bass_front", "P1BF", *_TONE, **_OFF),
+    _Trim("bass_center", "P1BC", *_TONE, **_OFF),
+    _Trim("bass_surround", "P1BR", *_TONE, **_OFF),
+    _Trim("bass_back", "P1BB", *_TONE, **_OFF),
+    _Trim("treble_front", "P1TF", *_TONE, **_OFF),
+    _Trim("treble_center", "P1TC", *_TONE, **_OFF),
+    _Trim("treble_surround", "P1TR", *_TONE, **_OFF),
+    _Trim("treble_back", "P1TB", *_TONE, **_OFF),
+    _Trim("balance_front", "P1LF", *_BAL, **_OFF),
+    _Trim("balance_surround", "P1LR", *_BAL, **_OFF),
+    _Trim("balance_back", "P1LB", *_BAL, **_OFF),
 ]
 
 
 def _zone_trims(z: int) -> list[_Trim]:
     return [
-        _Trim("Bass", "bass", f"P{z}B", *_ZTONE),
-        _Trim("Treble", "treble", f"P{z}T", *_ZTONE),
-        _Trim("Balance", "balance", f"P{z}L", *_ZBAL),
+        _Trim("bass", f"P{z}B", *_ZTONE),
+        _Trim("treble", f"P{z}T", *_ZTONE),
+        _Trim("balance", f"P{z}L", *_ZBAL),
     ]
 
 
@@ -135,32 +134,32 @@ _TRIMS: dict[int, list[_Trim]] = {
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: AnthemConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    client: AnthemClient = hass.data[DOMAIN][entry.entry_id]
+    client = entry.runtime_data.client
     async_add_entities(
         [
             AnthemHeadphoneNumber(
-                client, entry, "Volume", "hp_volume", "V",
+                client, entry, "volume", "hp_volume", "V",
                 HP_VOLUME_MIN, HP_VOLUME_MAX, HP_VOLUME_STEP, cmd_hp_volume,
                 category=None, combined=True,
             ),
             AnthemHeadphoneNumber(
-                client, entry, "Bass", "hp_bass", "B",
+                client, entry, "bass", "hp_bass", "B",
                 HP_TONE_MIN, HP_TONE_MAX, HP_TONE_STEP, cmd_hp_bass,
             ),
             AnthemHeadphoneNumber(
-                client, entry, "Treble", "hp_treble", "T",
+                client, entry, "treble", "hp_treble", "T",
                 HP_TONE_MIN, HP_TONE_MAX, HP_TONE_STEP, cmd_hp_treble,
             ),
             AnthemHeadphoneNumber(
-                client, entry, "Balance", "hp_balance", "L",
+                client, entry, "balance", "hp_balance", "L",
                 HP_BALANCE_MIN, HP_BALANCE_MAX, HP_BALANCE_STEP, cmd_hp_balance,
             ),
             *(
                 AnthemZoneTrimNumber(
-                    client, entry, zone, name=t.name,
+                    client, entry, zone, translation_key=t.uid,
                     uid_suffix=f"zone{zone}_{t.uid}", prefix=t.prefix,
                     native_min=t.native_min, native_max=t.native_max, step=t.step,
                     enabled_default=t.enabled_default, icon=t.icon,
@@ -189,7 +188,7 @@ class AnthemHeadphoneNumber(AnthemEntity, NumberEntity):
         self,
         client: AnthemClient,
         entry: ConfigEntry,
-        name: str,
+        translation_key: str,
         uid_suffix: str,
         letter: str,
         native_min: float,
@@ -206,7 +205,7 @@ class AnthemHeadphoneNumber(AnthemEntity, NumberEntity):
         self._send_cmd = send_cmd
         self._step = step
         self._combined = combined
-        self._attr_name = name
+        self._attr_translation_key = translation_key
         self._attr_unique_id = f"{entry.data[CONF_ID]}_{uid_suffix}"
         self._attr_native_min_value = native_min
         self._attr_native_max_value = native_max
@@ -253,7 +252,7 @@ class AnthemHeadphoneNumber(AnthemEntity, NumberEntity):
             self.async_write_ha_state()
 
     async def async_set_native_value(self, value: float) -> None:
-        await self._client.send(self._send_cmd(value))
+        await self._async_send(self._send_cmd(value))
         self._attr_native_value = round(value / self._step) * self._step
         self.async_write_ha_state()
 
@@ -276,7 +275,7 @@ class AnthemZoneTrimNumber(AnthemEntity, NumberEntity):
         entry: ConfigEntry,
         zone: int,
         *,
-        name: str,
+        translation_key: str,
         uid_suffix: str,
         prefix: str,
         native_min: float,
@@ -289,7 +288,7 @@ class AnthemZoneTrimNumber(AnthemEntity, NumberEntity):
         self._entry_id = entry.entry_id
         self._prefix = prefix
         self._step = step
-        self._attr_name = name
+        self._attr_translation_key = translation_key
         self._attr_icon = icon
         self._attr_entity_registry_enabled_default = enabled_default
         self._attr_unique_id = f"{entry.data[CONF_ID]}_{uid_suffix}"
@@ -345,6 +344,6 @@ class AnthemZoneTrimNumber(AnthemEntity, NumberEntity):
             self._client.request_query(f"{self._prefix}?")
 
     async def async_set_native_value(self, value: float) -> None:
-        await self._client.send(cmd_trim(self._prefix, value, self._step))
+        await self._async_send(cmd_trim(self._prefix, value, self._step))
         self._attr_native_value = round(value / self._step) * self._step
         self.async_write_ha_state()

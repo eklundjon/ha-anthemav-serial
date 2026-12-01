@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from homeassistant.components.media_player import MediaPlayerEntityFeature, MediaPlayerState
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -256,6 +257,19 @@ async def test_zone_combined_status_message(hass, setup_integration):
     assert abs(state.attributes["volume_level"] - expected_vol) < 0.001
 
 
+@pytest.mark.parametrize("reply", ["P2S5V-35.0M0", "P2X50V-35.0M0"])
+async def test_zone_combined_status_alone_means_on(hass, setup_integration, reply):
+    """Only an on zone sends the combined status, so it turns the zone on even
+    without a P{z}P1 first (an off zone answers P{z}? with zone-off text)."""
+    _, mock_client = setup_integration
+    mock_client._on_message(reply)
+    await hass.async_block_till_done()
+
+    state = hass.states.get(zone_entity_id(hass, ZONE_2))
+    assert state.state == MediaPlayerState.ON
+    assert state.attributes["source"] == "DVD1"
+
+
 # ── Zone: simulcast ────────────────────────────────────────────────────────────
 
 async def test_zone_simulcast_standalone_uses_audio_source(hass, setup_integration):
@@ -380,7 +394,7 @@ async def test_zone_unrecognized_message_logs_warning(hass, setup_integration, c
 # ── Zone: commands ─────────────────────────────────────────────────────────────
 
 async def test_turn_on_sends_power_command(hass, setup_integration):
-    config_entry, mock_client = setup_integration
+    _config_entry, mock_client = setup_integration
     on_message = mock_client._on_message
     # Make entity available (OFF) so HA will dispatch to it.
     on_message("P1P0")
@@ -395,7 +409,7 @@ async def test_turn_on_sends_power_command(hass, setup_integration):
 
 
 async def test_turn_off_sends_power_command(hass, setup_integration):
-    config_entry, mock_client = setup_integration
+    _config_entry, mock_client = setup_integration
     on_message = mock_client._on_message
     on_message("P1P1")
     await hass.async_block_till_done()
@@ -533,9 +547,9 @@ async def test_select_source_sends_source_command(hass, setup_integration):
     mock_client.send.assert_called_once_with("P1S0")
 
 
-async def test_select_unknown_source_logs_warning_and_sends_nothing(
-    hass, setup_integration, caplog
-):
+async def test_select_unknown_source_is_refused(hass, setup_integration):
+    from homeassistant.exceptions import ServiceValidationError
+
     _, mock_client = setup_integration
     on_message = mock_client._on_message
     on_message("P1P1")
@@ -543,7 +557,7 @@ async def test_select_unknown_source_logs_warning_and_sends_nothing(
     mock_client.send.reset_mock()
 
     entity_id = zone_entity_id(hass, ZONE_MAIN)
-    with caplog.at_level("WARNING"):
+    with pytest.raises(ServiceValidationError) as err:
         await hass.services.async_call(
             "media_player",
             "select_source",
@@ -552,7 +566,7 @@ async def test_select_unknown_source_logs_warning_and_sends_nothing(
         )
 
     mock_client.send.assert_not_called()
-    assert "unknown source" in caplog.text.lower()
+    assert str(err.value) == "Laserdisc isn't one of this zone's sources"
 
 
 # ── Zone: sound mode (Main only) ─────────────────────────────────────────────────
@@ -611,7 +625,9 @@ async def test_select_sound_mode_sends_command(hass, setup_integration):
     mock_client.send.assert_called_once_with("P1E04")  # P1E + source 0 + mode 4
 
 
-async def test_select_unknown_sound_mode_logs_warning(hass, setup_integration, caplog):
+async def test_select_unknown_sound_mode_is_refused(hass, setup_integration):
+    from homeassistant.exceptions import ServiceValidationError
+
     _, mock_client = setup_integration
     on_message = mock_client._on_message
     on_message("P1S0")
@@ -619,14 +635,48 @@ async def test_select_unknown_sound_mode_logs_warning(hass, setup_integration, c
     await hass.async_block_till_done()
     mock_client.send.reset_mock()
 
-    with caplog.at_level("WARNING"):
+    with pytest.raises(ServiceValidationError) as err:
         await hass.services.async_call(
             "media_player", "select_sound_mode",
             {"entity_id": zone_entity_id(hass, ZONE_MAIN), "sound_mode": "Bogus"},
             blocking=True,
         )
-    assert "unknown sound mode" in caplog.text.lower()
+    assert str(err.value) == "Bogus isn't a sound mode"
     mock_client.send.assert_not_called()
+
+
+async def test_sound_mode_waits_for_the_active_input(hass, setup_integration):
+    from homeassistant.exceptions import ServiceValidationError
+
+    _, mock_client = setup_integration
+    mock_client._on_message("P1P1")  # on, but no source reported yet
+    await hass.async_block_till_done()
+
+    with pytest.raises(ServiceValidationError, match="hasn't reported the active input"):
+        await hass.services.async_call(
+            "media_player", "select_sound_mode",
+            {"entity_id": zone_entity_id(hass, ZONE_MAIN), "sound_mode": "AnthemLogic Cinema"},
+            blocking=True,
+        )
+
+
+async def test_a_command_lost_to_a_dropped_connection_fails_the_action(
+    hass, setup_integration
+):
+    from homeassistant.exceptions import HomeAssistantError
+
+    _, mock_client = setup_integration
+    mock_client._on_message("P1P1")
+    await hass.async_block_till_done()
+    mock_client.send.side_effect = OSError("Connection reset by peer")
+
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(
+            "media_player", "volume_mute",
+            {"entity_id": zone_entity_id(hass, ZONE_MAIN), "is_volume_muted": True},
+            blocking=True,
+        )
+    assert str(err.value) == "Couldn't reach the Anthem, so the command wasn't sent"
 
 
 # ── Tuner ──────────────────────────────────────────────────────────────────────

@@ -11,7 +11,7 @@ IDENTITY_RE = re.compile(r"^(.+?)\s+(v\d+\.\S+)\s+(.+)$")
 # a reconfigure probe, racing the entry's own connection on a gateway that
 # accepts two clients, once read "P1A7AVM 50v v3.09 ..." (a P1A status reply
 # run into the identity line).
-_MODEL_RE = re.compile(r"(?:AVM ?\d+\w*|D[12]v?|MRX ?\d+\w*|Statement \w+)$")
+_MODEL_RE = re.compile(r"(?:AVM ?\d+\w*|D[12]v?|MRX ?\d+\w*|Statement \w+)(?: 3D)?$")
 
 
 def parse_identity(reply: str) -> tuple[str, str] | None:
@@ -85,11 +85,8 @@ def cmd_power(zone: int, on: bool) -> str:
 
 def cmd_volume(zone: int, db: float) -> str:
     if zone == ZONE_MAIN:
-        db_rounded = round(db * 2) / 2        # 0.5 dB steps
-        return f"P{zone}VM{db_rounded:+.1f}"
-    else:
-        db_rounded = round(db / 1.25) * 1.25  # 1.25 dB steps (zones 2/3)
-        return f"P{zone}V{db_rounded:+.2f}"
+        return f"P{zone}VM{_round_step(db, 0.5):+.1f}"
+    return f"P{zone}V{_round_step(db, 1.25):+.2f}"  # zones 2/3 move in 1.25 dB
 
 def cmd_volume_up(zone: int) -> str:
     # One native step (0.5 dB on zone 1, 1.25 dB on zones 2/3).
@@ -171,6 +168,8 @@ HP_TONE_MIN, HP_TONE_MAX, HP_TONE_STEP = -14.0, 14.0, 2.0  # treble and bass
 
 
 def _round_step(db: float, step: float) -> float:
+    # round() with no ndigits returns an int, so a value that rounds to zero
+    # from below gives 0.0, never -0.0 (which would format as "-0.00").
     return round(db / step) * step
 
 
@@ -402,7 +401,6 @@ ZONE_1_ONLY_QUERY_SUFFIXES: frozenset[str] = frozenset({
 
 # Suffixes only valid for zones 2/3 (zone 1 uses the longer-suffix variants)
 # Zone 2/3 bass/treble/balance are number entities now, not media_player attrs.
-ZONE_23_ONLY_QUERY_SUFFIXES: frozenset[str] = frozenset()
 
 # Suffixes not queryable on any zone (write-only or push-only)
 NON_QUERYABLE_SUFFIXES: frozenset[str] = frozenset({"Z"})

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import ipaddress
 import logging
 import urllib.parse
 from typing import Any
@@ -10,6 +11,7 @@ import voluptuous as vol
 from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
     ConfigEntry,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
@@ -32,6 +34,7 @@ from .const import (
     DEFAULT_BAUDRATE,
     DEFAULT_ESPHOME_PORT,
     DOMAIN,
+    FOLLOW_MAIN_LABEL,
     SELECTABLE_SOURCES,
     TRIGGER_HANDBACK,
     VOLUME_MAX,
@@ -42,6 +45,7 @@ from .const import (
     parse_identity,
     zone_volume_min,
 )
+from .runtime import loaded_client
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -83,13 +87,15 @@ _NETWORK_SCHEMES = ("socket", "rfc2217", "esphome")
 _MENU_OPTIONS = ["socket", "rfc2217", "esphome", "serial"]
 _DEFAULT_PORT = 4999  # common TCP serial-gateway port (e.g. Global Cache iTach)
 _DEFAULT_DEVICE = "/dev/ttyUSB0"
+_PORT = vol.All(int, vol.Range(min=1, max=65535))
+_BAUDRATE = vol.All(int, vol.Range(min=1))
 
 
 def _network_schema(host: str = "", port: int = _DEFAULT_PORT) -> vol.Schema:
     return vol.Schema(
         {
             vol.Required(CONF_HOST, default=host): str,
-            vol.Required(CONF_PORT, default=port): int,
+            vol.Required(CONF_PORT, default=port): _PORT,
         }
     )
 
@@ -100,7 +106,7 @@ def _esphome_schema(
     return vol.Schema(
         {
             vol.Required(CONF_HOST, default=host): str,
-            vol.Required(CONF_PORT, default=port): int,
+            vol.Required(CONF_PORT, default=port): _PORT,
             vol.Optional(
                 CONF_ENCRYPTION_KEY, description={"suggested_value": key}
             ): selector.TextSelector(
@@ -114,7 +120,7 @@ def _serial_schema(device: str = _DEFAULT_DEVICE, baudrate: int = DEFAULT_BAUDRA
     return vol.Schema(
         {
             vol.Required(CONF_DEVICE, default=device): str,
-            vol.Required(CONF_BAUDRATE, default=baudrate): int,
+            vol.Required(CONF_BAUDRATE, default=baudrate): _BAUDRATE,
         }
     )
 
@@ -126,12 +132,33 @@ def _parse_url(url: str) -> tuple[str, str, int | None, str]:
     without a known scheme is treated as a local serial device path.
     """
     for scheme in _NETWORK_SCHEMES:
-        prefix = f"{scheme}://"
-        if url.startswith(prefix):
-            address = url[len(prefix):].partition("?")[0]
-            host, _, port = address.partition(":")
-            return scheme, host, (int(port) if port.isdigit() else None), ""
+        if url.startswith(f"{scheme}://"):
+            parts = urllib.parse.urlsplit(url)
+            try:
+                port = parts.port
+            except ValueError:
+                port = None
+            return scheme, parts.hostname or "", port, ""
     return "serial", "", None, url
+
+
+def _network_url(scheme: str, host: str, port: int) -> str | None:
+    """The serialx URL for a host and port, or None if the host isn't usable
+    (empty, or carrying a port or path). An IPv6 address goes in brackets."""
+    host = host.strip().removeprefix("[").removesuffix("]")
+    if ":" in host:
+        try:
+            ipaddress.IPv6Address(host)
+        except ValueError:
+            return None
+        host = f"[{host}]"
+    url = f"{scheme}://{host}:{port}"
+    try:
+        parts = urllib.parse.urlsplit(url)
+        usable = bool(parts.hostname) and parts.port == port and not parts.path
+    except ValueError:
+        usable = False
+    return url if usable else None
 
 
 def _url_key(url: str) -> str:
@@ -200,6 +227,39 @@ def _options_schema(
     )
 
 
+_SOURCE_NAME_FIELDS = frozenset(conf_source_name(key) for key in SELECTABLE_SOURCES)
+
+
+def _strip_source_names(user_input: dict[str, Any]) -> dict[str, Any]:
+    return {
+        k: (v.strip() if k in _SOURCE_NAME_FIELDS and isinstance(v, str) else v)
+        for k, v in user_input.items()
+    }
+
+
+def _source_name_errors(user_input: dict[str, Any]) -> dict[str, str]:
+    """Per-field errors for the input names. Names show up in pickers and are
+    mapped back to inputs by name, so a visible one must be non-empty, unique,
+    and not "Main" (Zone 2/3 and the record output's follow-Main option)."""
+    hidden = set(user_input.get(CONF_HIDDEN_SOURCES, []))
+    errors: dict[str, str] = {}
+    seen: set[str] = set()
+    for key in sorted(SELECTABLE_SOURCES):
+        field = conf_source_name(key)
+        name = user_input.get(field, SELECTABLE_SOURCES[key]).casefold()
+        if not name:
+            errors[field] = "source_name_empty"
+        elif key in hidden:
+            continue
+        elif name == FOLLOW_MAIN_LABEL.casefold():
+            errors[field] = "source_name_reserved"
+        elif name in seen:
+            errors[field] = "source_name_duplicate"
+        else:
+            seen.add(name)
+    return errors
+
+
 class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Anthem Serial."""
 
@@ -256,13 +316,15 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             host, port = user_input[CONF_HOST], user_input[CONF_PORT]
             key = user_input.get(CONF_ENCRYPTION_KEY, "").strip()
-            url = f"esphome://{host}:{port}"
-            if key:
-                # The key is base64; a "+" would otherwise decode as a space.
-                url += "?" + urllib.parse.urlencode({"key": key})
-            result = await self._async_probe_and_finish(url, DEFAULT_BAUDRATE, errors)
-            if result is not None:
-                return result
+            if (url := _network_url("esphome", host, port)) is None:
+                errors[CONF_HOST] = "invalid_host"
+            else:
+                if key:
+                    # The key is base64; a "+" would otherwise decode as a space.
+                    url += "?" + urllib.parse.urlencode({"key": key})
+                result = await self._async_probe_and_finish(url, DEFAULT_BAUDRATE, errors)
+                if result is not None:
+                    return result
         else:
             host, port = self._network_defaults("esphome")
             key = ""
@@ -280,10 +342,12 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             host, port = user_input[CONF_HOST], user_input[CONF_PORT]
-            url = f"{scheme}://{host}:{port}"
-            result = await self._async_probe_and_finish(url, DEFAULT_BAUDRATE, errors)
-            if result is not None:
-                return result
+            if (url := _network_url(scheme, host, port)) is None:
+                errors[CONF_HOST] = "invalid_host"
+            else:
+                result = await self._async_probe_and_finish(url, DEFAULT_BAUDRATE, errors)
+                if result is not None:
+                    return result
         else:
             host, port = self._network_defaults(scheme)
         return self.async_show_form(
@@ -295,10 +359,13 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            device, baudrate = user_input[CONF_DEVICE], user_input[CONF_BAUDRATE]
-            result = await self._async_probe_and_finish(device, baudrate, errors)
-            if result is not None:
-                return result
+            device, baudrate = user_input[CONF_DEVICE].strip(), user_input[CONF_BAUDRATE]
+            if not device:
+                errors[CONF_DEVICE] = "invalid_device"
+            else:
+                result = await self._async_probe_and_finish(device, baudrate, errors)
+                if result is not None:
+                    return result
         else:
             device, baudrate = self._serial_defaults()
         return self.async_show_form(
@@ -338,6 +405,10 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_abort(reason="already_configured")
             errors["base"] = "already_configured"
             return None
+        # Reconfiguring onto the connection the entry already holds (a new
+        # ESPHome key or baud rate, say): a single-client gateway or a serial
+        # port would refuse the probe, so let go of it first.
+        released = await self._async_release_own_connection(url)
         try:
             identity = await _probe(url, baudrate)
         except CONNECTION_ERRORS as err:
@@ -345,16 +416,32 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
                 "Probe of %s failed: %s: %s", redact_url(url), type(err).__name__, err
             )
             errors["base"] = "cannot_connect"
-            return None
-        except Exception:  # noqa: BLE001
+        except Exception:
             _LOGGER.exception("Unexpected error probing %s", redact_url(url))
             errors["base"] = "unknown"
+        else:
+            if identity is None:
+                errors["base"] = "no_response"
+            else:
+                model, sw_version = identity
+                return await self._async_finish(url, baudrate, model, sw_version)
+        if released is not None:
+            # Back on the old settings until the user gets the new ones right.
+            await self.hass.config_entries.async_setup(released.entry_id)
+        return None
+
+    async def _async_release_own_connection(self, url: str) -> ConfigEntry | None:
+        """Unload the entry being reconfigured if `url` reaches the connection
+        it holds. Returns the entry if it was unloaded."""
+        entry = self._reconfigure_entry()
+        if (
+            entry is None
+            or entry.state is not ConfigEntryState.LOADED
+            or _connection_target(entry.data.get(CONF_URL, "")) != _connection_target(url)
+        ):
             return None
-        if identity is None:
-            errors["base"] = "no_response"
-            return None
-        model, sw_version = identity
-        return await self._async_finish(url, baudrate, model, sw_version)
+        await self.hass.config_entries.async_unload(entry.entry_id)
+        return entry
 
     def _target_in_use(self, url: str) -> bool:
         """True if another entry already connects to the same port or device."""
@@ -406,6 +493,7 @@ class AnthemSerialOptionsFlow(OptionsFlow):
         errors: dict[str, str] = {}
 
         if user_input is not None:
+            user_input = _strip_source_names(user_input)
             # A zone whose min >= max would make the volume scaling divide by
             # zero (or invert) in the media_player, so reject it here.
             if any(
@@ -414,24 +502,27 @@ class AnthemSerialOptionsFlow(OptionsFlow):
                 for z in (1, 2, 3)
             ):
                 errors["base"] = "vol_min_not_below_max"
-            else:
+            errors.update(_source_name_errors(user_input))
+            if not errors:
                 # If trigger control is being turned off, hand the triggers back
                 # to their internal auto/condition control before reloading.
                 was_on = self.config_entry.options.get(CONF_TRIGGER_CONTROL, False)
-                if was_on and not user_input.get(CONF_TRIGGER_CONTROL, False):
-                    client = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
-                    if client is not None:
-                        try:
-                            await client.send(TRIGGER_HANDBACK)
-                        except CONNECTION_ERRORS as err:
-                            # Don't block turning the option off. The triggers
-                            # stay under RS-232 control until this is resent.
-                            _LOGGER.warning(
-                                "Could not hand the triggers back to the processor (%s); "
-                                "they stay under RS-232 control until trigger control "
-                                "is turned on and off again with the device reachable",
-                                err,
-                            )
+                if (
+                    was_on
+                    and not user_input.get(CONF_TRIGGER_CONTROL, False)
+                    and (client := loaded_client(self.config_entry)) is not None
+                ):
+                    try:
+                        await client.send(TRIGGER_HANDBACK)
+                    except CONNECTION_ERRORS as err:
+                        # Don't block turning the option off. The triggers
+                        # stay under RS-232 control until this is resent.
+                        _LOGGER.warning(
+                            "Could not hand the triggers back to the processor (%s); "
+                            "they stay under RS-232 control until trigger control "
+                            "is turned on and off again with the device reachable",
+                            err,
+                        )
                 return self.async_create_entry(data=user_input)
 
         # On a validation re-show, prefill from the rejected input so the user's
@@ -453,7 +544,7 @@ class AnthemSerialOptionsFlow(OptionsFlow):
             # saved/default format rather than 500 the options form.
             # A loaded entry whose gateway is down can't answer either; ask only
             # when connected, so the dialog doesn't wait out a connect timeout.
-            client = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+            client = loaded_client(self.config_entry)
             response = None
             if client is not None and client.connected:
                 try:

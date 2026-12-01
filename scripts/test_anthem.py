@@ -306,7 +306,7 @@ class Connection:
 
     async def connect(self):
         self._reader, self._writer = await asyncio.open_connection(self.host, self.port)
-        asyncio.create_task(self._listen())
+        self._listen_task = asyncio.create_task(self._listen())
 
     async def _listen(self):
         buf = b""
@@ -497,11 +497,10 @@ async def main():
         await conn.drain_unsolicited(args.monitor)
         print("\n(monitor complete)")
         print_report([], conn.unsolicited)
-    elif results:
-        # No monitor — append unsolicited to the already-printed report isn't needed,
-        # but reprint full combined report if there were any unsolicited during queries.
-        if conn.unsolicited:
-            print_report(results, conn.unsolicited)
+    # No monitor: reprint the combined report if anything unsolicited arrived
+    # during the queries.
+    elif results and conn.unsolicited:
+        print_report(results, conn.unsolicited)
 
     await conn.close()
 

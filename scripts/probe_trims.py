@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import os
 
 DEFAULT_PORT = 4999  # the integration's default serial-gateway port
@@ -70,10 +71,8 @@ class Conn:
             self._task.cancel()
         if self._writer:
             self._writer.close()
-            try:
+            with contextlib.suppress(Exception):
                 await self._writer.wait_closed()
-            except Exception:
-                pass
 
 
 async def main() -> None:

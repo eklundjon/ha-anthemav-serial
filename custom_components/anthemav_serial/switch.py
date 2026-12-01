@@ -8,6 +8,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -33,6 +34,7 @@ from .device import (
     zone_device_info,
 )
 from .entity import AnthemEntity
+from .runtime import AnthemConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -41,10 +43,10 @@ PARALLEL_UPDATES = 0
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: AnthemConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    client: AnthemClient = hass.data[DOMAIN][entry.entry_id]
+    client = entry.runtime_data.client
     # Tone control is a switch on the Main zone only (it reliably reports
     # P1TE). Zones 2/3 are usually off and don't report tone state, so a switch
     # there would sit in a misleading "unknown"/optimistic state — those zones
@@ -57,6 +59,14 @@ async def async_setup_entry(
     # triggers under RS-232 control, detaching them from their auto conditions.
     if entry.options.get(CONF_TRIGGER_CONTROL, False):
         entities += [AnthemTriggerSwitch(client, num, entry) for num in (1, 2, 3)]
+    else:
+        # Turned off (or never on): drop any trigger switches left from when it
+        # was on, rather than leaving them in the registry as unavailable.
+        registry = er.async_get(hass)
+        for num in (1, 2, 3):
+            unique_id = AnthemTriggerSwitch.unique_id_for(entry, num)
+            if entity_id := registry.async_get_entity_id("switch", DOMAIN, unique_id):
+                registry.async_remove(entity_id)
     async_add_entities(entities)
 
 
@@ -128,7 +138,7 @@ class AnthemToneDefeatSwitch(_AnthemSwitchBase):
         super().__init__(client, entry)
         self.zone = zone
         self._attr_device_info = zone_device_info(entry, zone)
-        self._attr_name = "Tone defeat"
+        self._attr_translation_key = "tone_defeat"
         self._attr_unique_id = f"{entry.data[CONF_ID]}_zone{zone}_tone"
         self._attr_is_on: bool | None = None
         self._re = re.compile(rf"^P{zone}TE([01])$")
@@ -157,13 +167,13 @@ class AnthemToneDefeatSwitch(_AnthemSwitchBase):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         # Defeat on -> bypass the tone controls (TE0).
-        await self._client.send(cmd_tone_controls(self.zone, False))
+        await self._async_send(cmd_tone_controls(self.zone, False))
         self._attr_is_on = True
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         # Defeat off -> normal operation, tone controls enabled (TE1).
-        await self._client.send(cmd_tone_controls(self.zone, True))
+        await self._async_send(cmd_tone_controls(self.zone, True))
         self._attr_is_on = False
         self.async_write_ha_state()
 
@@ -182,7 +192,7 @@ class AnthemPanelLockSwitch(_AnthemSwitchBase, RestoreEntity):
 
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
-        self._attr_name = "Front panel lock"
+        self._attr_translation_key = "panel_lock"
         self._attr_unique_id = f"{entry.data[CONF_ID]}_panel_lock"
         # No query; default off, restored from last state, then tracked.
         self._attr_is_on = False
@@ -199,12 +209,12 @@ class AnthemPanelLockSwitch(_AnthemSwitchBase, RestoreEntity):
             self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_panel_lock(True))
+        await self._async_send(cmd_panel_lock(True))
         self._attr_is_on = True
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_panel_lock(False))
+        await self._async_send(cmd_panel_lock(False))
         self._attr_is_on = False
         self.async_write_ha_state()
 
@@ -219,7 +229,7 @@ class AnthemAutoTimersSwitch(_AnthemSwitchBase):
 
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
-        self._attr_name = "Auto on/off timers"
+        self._attr_translation_key = "auto_timers"
         self._attr_unique_id = f"{entry.data[CONF_ID]}_auto_timers"
         self._attr_is_on: bool | None = None
         self._re = re.compile(r"^STE([01])$")
@@ -237,12 +247,12 @@ class AnthemAutoTimersSwitch(_AnthemSwitchBase):
                 self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_auto_timers(True))
+        await self._async_send(cmd_auto_timers(True))
         self._attr_is_on = True
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_auto_timers(False))
+        await self._async_send(cmd_auto_timers(False))
         self._attr_is_on = False
         self.async_write_ha_state()
 
@@ -260,7 +270,7 @@ class AnthemHeadphoneMuteSwitch(_AnthemSwitchBase):
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
         self._attr_device_info = headphone_device_info(entry)
-        self._attr_name = "Mute"
+        self._attr_translation_key = "headphone_mute"
         self._attr_unique_id = f"{entry.data[CONF_ID]}_hp_mute"
         self._attr_is_on: bool | None = None
         self._re = re.compile(r"^HM([01])$")
@@ -279,12 +289,12 @@ class AnthemHeadphoneMuteSwitch(_AnthemSwitchBase):
                 self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_hp_mute(True))
+        await self._async_send(cmd_hp_mute(True))
         self._attr_is_on = True
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_hp_mute(False))
+        await self._async_send(cmd_hp_mute(False))
         self._attr_is_on = False
         self.async_write_ha_state()
 
@@ -300,11 +310,16 @@ class AnthemTriggerSwitch(_AnthemSwitchBase, RestoreEntity):
     _attr_assumed_state = True  # no device feedback for trigger state
     _attr_entity_category = None  # a real control (drives external gear), not config
 
+    @staticmethod
+    def unique_id_for(entry: ConfigEntry, num: int) -> str:
+        return f"{entry.data[CONF_ID]}_trigger{num}"
+
     def __init__(self, client: AnthemClient, num: int, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
         self.num = num
-        self._attr_name = f"Trigger {num}"
-        self._attr_unique_id = f"{entry.data[CONF_ID]}_trigger{num}"
+        self._attr_translation_key = "trigger"
+        self._attr_translation_placeholders = {"num": str(num)}
+        self._attr_unique_id = self.unique_id_for(entry, num)
         self._attr_is_on = False  # optimistic; HA is the source of truth
 
     async def async_added_to_hass(self) -> None:
@@ -319,11 +334,11 @@ class AnthemTriggerSwitch(_AnthemSwitchBase, RestoreEntity):
             self._client.request_query(cmd_trigger(self.num, True))
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_trigger(self.num, True))
+        await self._async_send(cmd_trigger(self.num, True))
         self._attr_is_on = True
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_trigger(self.num, False))
+        await self._async_send(cmd_trigger(self.num, False))
         self._attr_is_on = False
         self.async_write_ha_state()

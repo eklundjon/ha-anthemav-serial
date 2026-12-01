@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import os
 import re
 import time
@@ -127,10 +128,8 @@ async def main() -> None:
         pass
     finally:
         writer.close()
-        try:
+        with contextlib.suppress(Exception):
             await writer.wait_closed()
-        except Exception:
-            pass
 
     print("\n" + "=" * 60)
     print(f"OK: {counts['OK']}   IGNORED: {counts['IGNORED']}   UNHANDLED: {counts['UNHANDLED']}")
@@ -143,7 +142,5 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    try:
+    with contextlib.suppress(KeyboardInterrupt):
         asyncio.run(main())
-    except KeyboardInterrupt:
-        pass

@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import logging
 import time
 from collections import deque
@@ -143,10 +144,8 @@ class AnthemClient:
         for task in (self._listen_task, self._query_task):
             if task:
                 task.cancel()
-                try:
+                with contextlib.suppress(asyncio.CancelledError):
                     await task
-                except asyncio.CancelledError:
-                    pass
         if self._writer:
             self._writer.close()
             try:

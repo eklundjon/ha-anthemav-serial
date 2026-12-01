@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -54,9 +55,11 @@ async def test_connect_opens_connection():
 
 async def test_connect_timeout_raises():
     client = AnthemClient("socket://host:14000", 9600, on_message=lambda _: None)
-    with patch("serialx.open_serial_connection", AsyncMock(side_effect=TimeoutError)):
-        with pytest.raises(TimeoutError):
-            await client.connect()
+    with (
+        patch("serialx.open_serial_connection", AsyncMock(side_effect=TimeoutError)),
+        pytest.raises(TimeoutError),
+    ):
+        await client.connect()
 
 
 # ── send ───────────────────────────────────────────────────────────────────────
@@ -327,10 +330,8 @@ async def test_request_query_drains_in_order(monkeypatch):
         client.request_query(q)
     await client._query_queue.join()
     task.cancel()
-    try:
+    with contextlib.suppress(asyncio.CancelledError):
         await task
-    except asyncio.CancelledError:
-        pass
     assert sent == ["P1TE?", "P4S?", "P1BM?"]
 
 
@@ -354,10 +355,8 @@ async def test_request_query_pump_survives_a_failing_query(monkeypatch):
         client.request_query(q)
     await client._query_queue.join()
     task.cancel()
-    try:
+    with contextlib.suppress(asyncio.CancelledError):
         await task
-    except asyncio.CancelledError:
-        pass
     assert sent == ["P1TE?", "P4S?"]
 
 
@@ -386,10 +385,8 @@ async def test_request_query_requeues_once_the_command_went_out(monkeypatch):
     client.request_query("TH?")  # a later ask, e.g. after power-on
     await client._query_queue.join()
     task.cancel()
-    try:
+    with contextlib.suppress(asyncio.CancelledError):
         await task
-    except asyncio.CancelledError:
-        pass
     assert sent == ["TH?", "TH?"]
 
 
