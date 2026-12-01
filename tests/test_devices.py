@@ -60,11 +60,10 @@ async def test_subdevices_link_without_the_deprecated_via_device(
     """Where HA has via_device_id (2026.8+), the sub-devices use it: via_device
     logs a deprecation warning from 2026.9 and is removed in 2027.8. On older
     HA there is no warning to look for, and via_device is the only option."""
-    from unittest.mock import AsyncMock, patch
+    from unittest.mock import patch
 
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(config_entry.entry_id)
         await hass.async_block_till_done()
@@ -106,11 +105,10 @@ async def test_default_disabled_entities(hass, config_entry, mock_client):
     Sets up directly (not via setup_integration, which force-enables them) so
     the real registry disabled_by flags are observed.
     """
-    from unittest.mock import AsyncMock, patch
+    from unittest.mock import patch
 
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(config_entry.entry_id)
         await hass.async_block_till_done()

@@ -60,6 +60,17 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 
 # ── Fixtures ───────────────────────────────────────────────────────────────────
 
+@pytest.fixture(autouse=True)
+def _no_extra_attr_delays(monkeypatch):
+    """Zero the extra-attribute burst's pacing, which would otherwise sleep
+    ~4.5 s in any test that powers Main on. Patching the constants, rather than
+    asyncio.sleep, leaves every other sleep (and sleep(0) yields) real."""
+    from custom_components.anthemav_serial import media_player
+
+    monkeypatch.setattr(media_player, "EXTRA_ATTR_ZONE_STAGGER", 0)
+    monkeypatch.setattr(media_player, "EXTRA_ATTR_BATCH_GAP", 0)
+
+
 @pytest.fixture
 def mock_client():
     """A MagicMock that looks like an AnthemClient."""
@@ -136,9 +147,6 @@ def _enable_default_disabled(monkeypatch):
 async def setup_integration(hass, config_entry, mock_client, _enable_default_disabled):
     """Set up the full integration with a mocked AnthemClient.
 
-    Patches asyncio.sleep so _async_query_extra_attrs returns immediately,
-    avoiding multi-second delays in the test suite.
-
     The patch stays active for the whole test (yield, not return). Setting
     options fires the entry's update listener, which reloads the entry and runs
     async_setup_entry again — if the patch had already exited, that second setup
@@ -150,7 +158,6 @@ async def setup_integration(hass, config_entry, mock_client, _enable_default_dis
 
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(config_entry.entry_id)
         await hass.async_block_till_done()

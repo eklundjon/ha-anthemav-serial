@@ -1,7 +1,7 @@
 """Tests for the Anthem switch platform."""
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -18,7 +18,6 @@ async def _setup_with_options(hass, mock_client, options):
     entry.add_to_hass(hass)
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -256,7 +255,6 @@ async def test_trigger_switches_removed_when_trigger_control_turns_off(hass, moc
     entry = await _setup_with_options(hass, mock_client, {"trigger_control": True})
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         # The options update reloads the entry.
         hass.config_entries.async_update_entry(entry, options={"trigger_control": False})
@@ -319,7 +317,6 @@ async def test_panel_lock_restores_last_state(
     mock_restore_cache(hass, [State("switch.avm_50v_front_panel_lock", "on")])
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(config_entry.entry_id)
         await hass.async_block_till_done()

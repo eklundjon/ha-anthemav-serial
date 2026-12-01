@@ -1,7 +1,7 @@
 """Tests for AnthemZoneEntity and AnthemTunerEntity."""
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 from homeassistant.components.media_player import MediaPlayerEntityFeature, MediaPlayerState
@@ -226,7 +226,6 @@ async def test_zone_hidden_source_sets_source_none(hass, mock_client):
 
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()

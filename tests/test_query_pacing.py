@@ -64,7 +64,6 @@ async def test_startup_sends_each_query_once(hass, config_entry, monkeypatch):
             "serialx.open_serial_connection",
             AsyncMock(return_value=(device.reader, device.writer)),
         ),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(config_entry.entry_id)
         await hass.async_block_till_done()

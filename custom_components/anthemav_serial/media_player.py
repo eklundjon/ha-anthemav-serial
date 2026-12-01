@@ -58,6 +58,12 @@ _SOUND_MODE_VALUES = frozenset(SOUND_MODES.values())
 
 _LOGGER = logging.getLogger(__name__)
 
+# The extra-attribute burst: each zone waits zone * stagger seconds so the
+# zones don't query at once, then sends batches of five this far apart, both to
+# stay inside the device's 64-byte buffer. Module-level so tests can zero them.
+EXTRA_ATTR_ZONE_STAGGER = 2.0
+EXTRA_ATTR_BATCH_GAP = 0.5
+
 PARALLEL_UPDATES = 0
 
 
@@ -207,7 +213,7 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
             return
         self._extra_attr_query_active = True
         try:
-            await asyncio.sleep(self.zone * 2)
+            await asyncio.sleep(self.zone * EXTRA_ATTR_ZONE_STAGGER)
             if self._attr_state != MediaPlayerState.ON:
                 _LOGGER.debug("Zone %s is off — skipping extra attr queries", self.zone)
                 return
@@ -226,7 +232,7 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
                     # The connection dropped; reconnecting re-runs this burst.
                     _LOGGER.debug("Zone %s: extra-attr query stopped: %s", self.zone, err)
                     return
-                await asyncio.sleep(0.5)
+                await asyncio.sleep(EXTRA_ATTR_BATCH_GAP)
         finally:
             self._extra_attr_query_active = False
 

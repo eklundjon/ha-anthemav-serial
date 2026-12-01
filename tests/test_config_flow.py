@@ -686,7 +686,6 @@ async def test_options_turning_triggers_off_while_disconnected(hass, mock_client
     entry.add_to_hass(hass)
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -747,7 +746,6 @@ async def test_options_flow_uses_stored_time_format_without_querying(
 
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -906,7 +904,6 @@ async def test_migrate_v1_entry_to_v2(hass, mock_client):
 
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(v1_entry.entry_id)
         await hass.async_block_till_done()
@@ -977,7 +974,6 @@ async def test_options_disabling_triggers_hands_back(hass, mock_client):
     entry.add_to_hass(hass)
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()

@@ -67,7 +67,7 @@ async def test_record_source_queries_on_add(hass, setup_integration):
 
 async def test_record_source_set_to_a_hidden_input_is_unknown(hass, mock_client):
     """The reply is real, the input just isn't a choice: available, no option."""
-    from unittest.mock import AsyncMock, patch
+    from unittest.mock import patch
 
     from homeassistant.helpers import entity_registry as er
     from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -85,7 +85,6 @@ async def test_record_source_set_to_a_hidden_input_is_unknown(hass, mock_client)
     )
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -140,14 +139,13 @@ async def test_record_source_options_follow_renames_and_hidden(
     hass, config_entry, mock_client, _enable_default_disabled
 ):
     """The record output lists Main plus the inputs as renamed, minus hidden ones."""
-    from unittest.mock import AsyncMock, patch
+    from unittest.mock import patch
 
     hass.config_entries.async_update_entry(
         config_entry, options={"source_0": "PS2", "hidden_sources": ["3"]}
     )
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(config_entry.entry_id)
         await hass.async_block_till_done()
@@ -187,7 +185,7 @@ async def test_brightness_select_sends_command(hass, setup_integration):
 
 async def test_brightness_restores_last_state(hass, config_entry, mock_client):
     """The write-only brightness comes up at its last value, not unknown."""
-    from unittest.mock import AsyncMock, patch
+    from unittest.mock import patch
 
     from homeassistant.core import State
     from pytest_homeassistant_custom_component.common import mock_restore_cache
@@ -195,7 +193,6 @@ async def test_brightness_restores_last_state(hass, config_entry, mock_client):
     mock_restore_cache(hass, [State("select.avm_50v_front_panel_brightness", "Medium")])
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(config_entry.entry_id)
         await hass.async_block_till_done()
