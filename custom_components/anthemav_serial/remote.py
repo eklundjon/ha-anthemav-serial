@@ -20,7 +20,6 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .client import AnthemClient
 from .const import (
     CONF_ID,
-    DOMAIN,
     SELECTABLE_SOURCES,
     ZONE_2,
     ZONE_3,
@@ -36,6 +35,7 @@ from .const import (
 )
 from .device import zone_device_info
 from .entity import AnthemEntity
+from .runtime import AnthemConfigEntry
 
 # Sleep-timer remote commands -> P{z}Z key (0=Off, 1=30, 2=60, 3=90 min).
 _SLEEP_COMMANDS = {"sleep_off": "0", "sleep_30": "1", "sleep_60": "2", "sleep_90": "3"}
@@ -47,10 +47,10 @@ PARALLEL_UPDATES = 0
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: AnthemConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    client: AnthemClient = hass.data[DOMAIN][entry.entry_id]
+    client = entry.runtime_data.client
     async_add_entities(
         AnthemRemoteEntity(client, zone, entry)
         for zone in (ZONE_MAIN, ZONE_2, ZONE_3)

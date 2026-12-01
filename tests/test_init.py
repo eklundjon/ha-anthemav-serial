@@ -23,7 +23,7 @@ async def test_setup_entry_starts_client_and_stores_in_hass(
         await hass.async_block_till_done()
 
     mock_client.start.assert_called_once()
-    assert hass.data[DOMAIN][config_entry.entry_id] is mock_client
+    assert config_entry.runtime_data.client is mock_client
 
 
 @pytest.mark.parametrize(
@@ -66,7 +66,7 @@ async def test_unload_entry_stops_client_and_removes_from_hass(
     await hass.async_block_till_done()
 
     mock_client.stop.assert_called_once()
-    assert config_entry.entry_id not in hass.data.get(DOMAIN, {})
+    assert config_entry.state is ConfigEntryState.NOT_LOADED
 
 
 # ── sync_time service ──────────────────────────────────────────────────────────
@@ -194,9 +194,15 @@ async def test_sync_time_reaches_the_others_when_one_processor_is_down(hass, moc
     )
     for entry in (down, up):
         entry.add_to_hass(hass)
+    from homeassistant.config_entries import ConfigEntryState
+
+    from custom_components.anthemav_serial.runtime import AnthemRuntimeData
+
     up_client = AsyncMock(send=AsyncMock())
     down_client = AsyncMock(send=AsyncMock(side_effect=OSError("No route to host")))
-    hass.data[DOMAIN] = {down.entry_id: down_client, up.entry_id: up_client}
+    for entry, client in ((down, down_client), (up, up_client)):
+        entry.runtime_data = AnthemRuntimeData(client=client, processor_device_id="x")
+        entry.mock_state(hass, ConfigEntryState.LOADED)
 
     with pytest.raises(HomeAssistantError, match="Theater"):
         await hass.services.async_call(DOMAIN, "sync_time", {}, blocking=True)
@@ -295,7 +301,6 @@ async def test_setup_stops_the_client_when_it_fails_after_connecting(
 
     assert config_entry.state is ConfigEntryState.SETUP_RETRY
     mock_client.stop.assert_awaited()
-    assert config_entry.entry_id not in hass.data.get(DOMAIN, {})
 
 
 async def test_retry_message_hides_the_esphome_key(hass):

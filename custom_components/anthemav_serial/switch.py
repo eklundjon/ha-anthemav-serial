@@ -34,6 +34,7 @@ from .device import (
     zone_device_info,
 )
 from .entity import AnthemEntity
+from .runtime import AnthemConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -42,10 +43,10 @@ PARALLEL_UPDATES = 0
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: AnthemConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    client: AnthemClient = hass.data[DOMAIN][entry.entry_id]
+    client = entry.runtime_data.client
     # Tone control is a switch on the Main zone only (it reliably reports
     # P1TE). Zones 2/3 are usually off and don't report tone state, so a switch
     # there would sit in a misleading "unknown"/optimistic state — those zones

@@ -19,7 +19,6 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .client import CONNECTION_ERRORS, AnthemClient
 from .const import (
     CONF_ID,
-    DOMAIN,
     FOLLOW_MAIN_KEY,
     FOLLOW_MAIN_LABEL,
     NON_QUERYABLE_SUFFIXES,
@@ -49,6 +48,7 @@ from .const import (
 )
 from .device import tuner_device_info, zone_device_info
 from .entity import AnthemEntity
+from .runtime import AnthemConfigEntry
 
 # Sound-mode names that map to a settable mode (Main zone). Used to decide
 # whether the live audio_fx value belongs in the curated sound_mode_list.
@@ -61,10 +61,10 @@ PARALLEL_UPDATES = 0
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: AnthemConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    client: AnthemClient = hass.data[DOMAIN][entry.entry_id]
+    client = entry.runtime_data.client
     zones = [AnthemZoneEntity(client, zone, entry) for zone in (ZONE_MAIN, ZONE_2, ZONE_3)]
     async_add_entities([*zones, AnthemTunerEntity(client, entry)])
 

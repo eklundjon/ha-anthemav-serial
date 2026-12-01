@@ -12,12 +12,12 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from homeassistant.components.diagnostics import async_redact_data
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
-from .client import CONNECTION_ERRORS, AnthemClient
-from .const import CONF_ID, CONF_URL, DOMAIN, is_identity
+from .client import CONNECTION_ERRORS
+from .const import CONF_ID, CONF_URL, is_identity
+from .runtime import AnthemConfigEntry
 
 # CONF_ID is a random id on new entries, but "host:port" on entries migrated
 # from v1, so it is redacted along with the URL. The title is user-editable.
@@ -30,9 +30,9 @@ def _transport(url: str) -> str:
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: ConfigEntry
+    hass: HomeAssistant, entry: AnthemConfigEntry
 ) -> dict[str, Any]:
-    client: AnthemClient = hass.data[DOMAIN][entry.entry_id]
+    client = entry.runtime_data.client
 
     # "?" is the documented identity query; it changes nothing on the device.
     try:

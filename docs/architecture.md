@@ -119,9 +119,12 @@ but it's the only option on the 2025.2 minimum.
 
 **Startup** (`async_setup_entry`): create `AnthemClient` → create `MessageRouter`
 → `set_handlers` → `start()` (connect + read loop) → re-read the identity (`?`)
-→ register the processor device → `async_forward_entry_setups`. Each entity
-subscribes and issues its initial query; replies arrive via the router
-broadcast.
+→ register the processor device → set `entry.runtime_data` (`AnthemRuntimeData`
+in runtime.py: the client and the processor's registry id) →
+`async_forward_entry_setups`. Each entity subscribes and issues its initial
+query; replies arrive via the router broadcast. Anything outside the platforms
+that needs the client (the options flow, `sync_time`) takes it from a loaded
+entry only, so a retrying or disabled entry has none.
 
 The identity re-read updates the stored model and firmware when they differ,
 so the device info follows a firmware update and a model stored with junk in

@@ -11,7 +11,6 @@ accepted in an entity's device info on the 2025.2 minimum.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -21,13 +20,6 @@ from .const import CONF_ID, CONF_MODEL, CONF_SW_VERSION, DOMAIN
 
 # TypedDict keys before 2026.11, dataclass fields from it: both in __annotations__.
 _HAS_VIA_DEVICE_ID = "via_device_id" in getattr(DeviceInfo, "__annotations__", {})
-
-
-@dataclass
-class AnthemRuntimeData:
-    """Set on the config entry once the processor device is registered."""
-
-    processor_device_id: str
 
 _ZONE_LABELS: dict[int, str] = {1: "Main", 2: "Zone 2", 3: "Zone 3"}
 
@@ -46,8 +38,7 @@ def processor_device_info(entry: ConfigEntry) -> DeviceInfo:
 def _sub_device_info(entry: ConfigEntry, suffix: str, label: str) -> DeviceInfo:
     parent: dict[str, Any]
     if _HAS_VIA_DEVICE_ID:
-        runtime: AnthemRuntimeData = entry.runtime_data
-        parent = {"via_device_id": runtime.processor_device_id}
+        parent = {"via_device_id": entry.runtime_data.processor_device_id}
     else:
         parent = {"via_device": (DOMAIN, entry.data[CONF_ID])}
     return DeviceInfo(

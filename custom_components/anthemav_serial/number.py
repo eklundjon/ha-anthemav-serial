@@ -15,7 +15,6 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .client import AnthemClient
 from .const import (
     CONF_ID,
-    DOMAIN,
     HP_BALANCE_MAX,
     HP_BALANCE_MIN,
     HP_BALANCE_STEP,
@@ -58,6 +57,7 @@ from .const import (
 )
 from .device import headphone_device_info, zone_device_info
 from .entity import AnthemEntity
+from .runtime import AnthemConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -135,10 +135,10 @@ _TRIMS: dict[int, list[_Trim]] = {
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: AnthemConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    client: AnthemClient = hass.data[DOMAIN][entry.entry_id]
+    client = entry.runtime_data.client
     async_add_entities(
         [
             AnthemHeadphoneNumber(

@@ -14,7 +14,6 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from .client import AnthemClient
 from .const import (
     CONF_ID,
-    DOMAIN,
     FP_BRIGHTNESS,
     REC_MAIN_KEY,
     REC_MAIN_LABEL,
@@ -30,6 +29,7 @@ from .const import (
 )
 from .device import processor_device_info, tuner_device_info
 from .entity import AnthemEntity
+from .runtime import AnthemConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,10 +38,10 @@ PARALLEL_UPDATES = 0
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: AnthemConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    client: AnthemClient = hass.data[DOMAIN][entry.entry_id]
+    client = entry.runtime_data.client
     entities: list[SelectEntity] = [
         AnthemTunerModeSelect(client, entry),
         AnthemRecordSourceSelect(client, entry),

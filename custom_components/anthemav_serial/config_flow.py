@@ -45,6 +45,7 @@ from .const import (
     parse_identity,
     zone_volume_min,
 )
+from .runtime import loaded_client
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -507,8 +508,7 @@ class AnthemSerialOptionsFlow(OptionsFlow):
                 # to their internal auto/condition control before reloading.
                 was_on = self.config_entry.options.get(CONF_TRIGGER_CONTROL, False)
                 if was_on and not user_input.get(CONF_TRIGGER_CONTROL, False):
-                    client = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
-                    if client is not None:
+                    if (client := loaded_client(self.config_entry)) is not None:
                         try:
                             await client.send(TRIGGER_HANDBACK)
                         except CONNECTION_ERRORS as err:
@@ -541,7 +541,7 @@ class AnthemSerialOptionsFlow(OptionsFlow):
             # saved/default format rather than 500 the options form.
             # A loaded entry whose gateway is down can't answer either; ask only
             # when connected, so the dialog doesn't wait out a connect timeout.
-            client = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+            client = loaded_client(self.config_entry)
             response = None
             if client is not None and client.connected:
                 try:

@@ -721,10 +721,10 @@ def test_esphome_key_is_a_password_field():
 
 
 async def test_options_flow_opens_when_entry_not_set_up(hass, config_entry):
-    """A failed/retrying setup leaves no client in hass.data; the options flow
-    must still render its form instead of 500-ing with a KeyError."""
-    # config_entry is added to hass but never set up, so hass.data[DOMAIN] is
-    # absent — exactly the state after a transient connect failure.
+    """A failed/retrying setup leaves no client on the entry; the options flow
+    must still render its form instead of 500-ing."""
+    # config_entry is added to hass but never set up, so it has no runtime
+    # data — exactly the state after a transient connect failure.
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
     assert result["type"] == FlowResultType.FORM
 
