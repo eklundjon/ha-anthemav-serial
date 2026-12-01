@@ -22,17 +22,22 @@ from .client import CONNECTION_ERRORS, AnthemClient, redact_url
 from .const import (
     CONF_BAUDRATE,
     CONF_ENCRYPTION_KEY,
+    CONF_HIDDEN_SOURCES,
     CONF_ID,
     CONF_MODEL,
     CONF_SW_VERSION,
+    CONF_TIME_FORMAT_24HR,
+    CONF_TRIGGER_CONTROL,
     CONF_URL,
     DEFAULT_BAUDRATE,
     DEFAULT_ESPHOME_PORT,
-    DEFAULT_NAME,
     DOMAIN,
     SELECTABLE_SOURCES,
     TRIGGER_HANDBACK,
     VOLUME_MAX,
+    conf_source_name,
+    conf_vol_max,
+    conf_vol_min,
     is_identity,
     parse_identity,
     zone_volume_min,
@@ -41,8 +46,9 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
-async def _probe(url: str, baudrate: int) -> tuple[str, str | None]:
-    """Connect, query device identity, return (model, sw_version).
+async def _probe(url: str, baudrate: int) -> tuple[str, str] | None:
+    """Connect, query device identity, return (model, sw_version), or None if
+    the port opened but nothing answered.
 
     Raises TimeoutError/OSError on connection failure, or any other
     exception for unexpected errors — callers map these to form errors.
@@ -55,12 +61,10 @@ async def _probe(url: str, baudrate: int) -> tuple[str, str | None]:
         identity = await client.query_one("?", match=is_identity)
     finally:
         await client.stop()
+    # A Gen1 unit answers "?" in standby too, so silence means nothing is
+    # listening: wrong port, wrong baud rate, or no Anthem behind the gateway.
+    return parse_identity(identity) if identity else None
 
-    model = DEFAULT_NAME
-    sw_version: str | None = None
-    if identity and (parsed := parse_identity(identity)):
-        model, sw_version = parsed
-    return model, sw_version
 
 def _vol_selector(floor: float) -> selector.NumberSelector:
     return selector.NumberSelector(
@@ -136,6 +140,16 @@ def _url_key(url: str) -> str:
     return urllib.parse.parse_qs(query).get("key", [""])[0]
 
 
+def _connection_target(url: str) -> tuple[str, ...]:
+    """What a URL connects to, for spotting two entries on one connection: the
+    host and port for any network scheme (one gateway port reached two ways is
+    still one port), the device path otherwise. The ESPHome key doesn't count."""
+    kind, host, port, device = _parse_url(url)
+    if kind == "serial":
+        return ("serial", device)
+    return ("network", host.lower(), str(port))
+
+
 async def _async_esphome_supported(hass) -> bool:
     """Return True if serialx's ESPHome transport can load here.
 
@@ -163,10 +177,10 @@ def _options_schema(
     return vol.Schema(
         {
             **{
-                vol.Optional(f"source_{idx}", default=current_names[idx]): str
+                vol.Optional(conf_source_name(idx), default=current_names[idx]): str
                 for idx in sorted(SELECTABLE_SOURCES)
             },
-            vol.Optional("hidden_sources", default=hidden): selector.SelectSelector(
+            vol.Optional(CONF_HIDDEN_SOURCES, default=hidden): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
                         {"value": idx, "label": current_names[idx]}
@@ -178,10 +192,10 @@ def _options_schema(
             **{
                 vol.Optional(key, default=vol_limits[key]): _vol_selector(zone_volume_min(zone))
                 for zone in (1, 2, 3)
-                for key in (f"zone{zone}_vol_min", f"zone{zone}_vol_max")
+                for key in (conf_vol_min(zone), conf_vol_max(zone))
             },
-            vol.Optional("time_format_24hr", default=time_format_24hr): bool,
-            vol.Optional("trigger_control", default=trigger_control): bool,
+            vol.Optional(CONF_TIME_FORMAT_24HR, default=time_format_24hr): bool,
+            vol.Optional(CONF_TRIGGER_CONTROL, default=trigger_control): bool,
         }
     )
 
@@ -317,8 +331,15 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
         self, url: str, baudrate: int, errors: dict[str, str]
     ) -> ConfigFlowResult | None:
         """Probe; on success create/update the entry, else fill `errors`."""
+        if self._target_in_use(url):
+            # Checked before probing: the other entry holds the connection, so
+            # a single-client gateway or serial port would only refuse us.
+            if self._reconfigure_entry() is None:
+                return self.async_abort(reason="already_configured")
+            errors["base"] = "already_configured"
+            return None
         try:
-            model, sw_version = await _probe(url, baudrate)
+            identity = await _probe(url, baudrate)
         except CONNECTION_ERRORS as err:
             _LOGGER.debug(
                 "Probe of %s failed: %s: %s", redact_url(url), type(err).__name__, err
@@ -329,15 +350,33 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
             _LOGGER.exception("Unexpected error probing %s", redact_url(url))
             errors["base"] = "unknown"
             return None
+        if identity is None:
+            errors["base"] = "no_response"
+            return None
+        model, sw_version = identity
         return await self._async_finish(url, baudrate, model, sw_version)
 
+    def _target_in_use(self, url: str) -> bool:
+        """True if another entry already connects to the same port or device."""
+        target = _connection_target(url)
+        own = self._reconfigure_entry()
+        return any(
+            _connection_target(other.data[CONF_URL]) == target
+            for other in self._async_current_entries(include_ignore=False)
+            if CONF_URL in other.data and (own is None or other.entry_id != own.entry_id)
+        )
+
     async def _async_finish(
-        self, url: str, baudrate: int, model: str, sw_version: str | None
+        self, url: str, baudrate: int, model: str, sw_version: str
     ) -> ConfigFlowResult:
         if entry := self._reconfigure_entry():
-            new_data = {**entry.data, CONF_URL: url, CONF_BAUDRATE: baudrate, CONF_MODEL: model}
-            if sw_version is not None:
-                new_data[CONF_SW_VERSION] = sw_version
+            new_data = {
+                **entry.data,
+                CONF_URL: url,
+                CONF_BAUDRATE: baudrate,
+                CONF_MODEL: model,
+                CONF_SW_VERSION: sw_version,
+            }
             # The title starts out as the model; keep it if the user renamed it.
             title = model if entry.title == entry.data.get(CONF_MODEL) else entry.title
             self.hass.config_entries.async_update_entry(entry, title=title, data=new_data)
@@ -353,9 +392,8 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
             CONF_URL: url,
             CONF_BAUDRATE: baudrate,
             CONF_MODEL: model,
+            CONF_SW_VERSION: sw_version,
         }
-        if sw_version is not None:
-            entry_data[CONF_SW_VERSION] = sw_version
         return self.async_create_entry(title=model, data=entry_data)
 
 
@@ -371,16 +409,16 @@ class AnthemSerialOptionsFlow(OptionsFlow):
             # A zone whose min >= max would make the volume scaling divide by
             # zero (or invert) in the media_player, so reject it here.
             if any(
-                user_input.get(f"zone{z}_vol_min", zone_volume_min(z))
-                >= user_input.get(f"zone{z}_vol_max", VOLUME_MAX)
+                user_input.get(conf_vol_min(z), zone_volume_min(z))
+                >= user_input.get(conf_vol_max(z), VOLUME_MAX)
                 for z in (1, 2, 3)
             ):
                 errors["base"] = "vol_min_not_below_max"
             else:
                 # If trigger control is being turned off, hand the triggers back
                 # to their internal auto/condition control before reloading.
-                was_on = self.config_entry.options.get("trigger_control", False)
-                if was_on and not user_input.get("trigger_control", False):
+                was_on = self.config_entry.options.get(CONF_TRIGGER_CONTROL, False)
+                if was_on and not user_input.get(CONF_TRIGGER_CONTROL, False):
                     client = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
                     if client is not None:
                         try:
@@ -401,13 +439,13 @@ class AnthemSerialOptionsFlow(OptionsFlow):
         prefill = user_input if user_input is not None else self.config_entry.options
 
         current_names = {
-            idx: prefill.get(f"source_{idx}", default_name)
+            idx: prefill.get(conf_source_name(idx), default_name)
             for idx, default_name in SELECTABLE_SOURCES.items()
         }
-        hidden = prefill.get("hidden_sources", [])
+        hidden = prefill.get(CONF_HIDDEN_SOURCES, [])
 
-        if "time_format_24hr" in prefill:
-            time_format_24hr: bool = prefill["time_format_24hr"]
+        if CONF_TIME_FORMAT_24HR in prefill:
+            time_format_24hr: bool = prefill[CONF_TIME_FORMAT_24HR]
         else:
             # Query the device for its current clock format setting. The entry
             # may not be set up (e.g. a transient connect failure left it
@@ -428,10 +466,10 @@ class AnthemSerialOptionsFlow(OptionsFlow):
         vol_limits: dict[str, float] = {}
         for zone in (1, 2, 3):
             floor = zone_volume_min(zone)
-            saved_min = prefill.get(f"zone{zone}_vol_min", floor)
-            vol_limits[f"zone{zone}_vol_min"] = max(saved_min, floor)
-            vol_limits[f"zone{zone}_vol_max"] = prefill.get(f"zone{zone}_vol_max", VOLUME_MAX)
-        trigger_control = prefill.get("trigger_control", False)
+            saved_min = prefill.get(conf_vol_min(zone), floor)
+            vol_limits[conf_vol_min(zone)] = max(saved_min, floor)
+            vol_limits[conf_vol_max(zone)] = prefill.get(conf_vol_max(zone), VOLUME_MAX)
+        trigger_control = prefill.get(CONF_TRIGGER_CONTROL, False)
 
         return self.async_show_form(
             step_id="init",

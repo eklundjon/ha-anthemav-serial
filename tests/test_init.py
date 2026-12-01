@@ -174,6 +174,35 @@ async def test_sync_time_stacks_all_commands_in_one_send(hass, setup_integration
     assert any(p.startswith("STC") for p in parts)
 
 
+async def test_sync_time_reaches_the_others_when_one_processor_is_down(hass, mock_client):
+    """One unreachable processor is reported, after the rest have synced."""
+    from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.setup import async_setup_component
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from tests.conftest import ENTRY_DATA
+
+    # The action only; the entries are added afterwards so they aren't set up.
+    assert await async_setup_component(hass, DOMAIN, {})
+    down = MockConfigEntry(
+        domain=DOMAIN, title="Theater", data={**ENTRY_DATA, "id": "down"},
+        unique_id="down", version=2,
+    )
+    up = MockConfigEntry(
+        domain=DOMAIN, title="Den", data={**ENTRY_DATA, "id": "up", "url": "socket://gw2:4999"},
+        unique_id="up", version=2,
+    )
+    for entry in (down, up):
+        entry.add_to_hass(hass)
+    up_client = AsyncMock(send=AsyncMock())
+    down_client = AsyncMock(send=AsyncMock(side_effect=OSError("No route to host")))
+    hass.data[DOMAIN] = {down.entry_id: down_client, up.entry_id: up_client}
+
+    with pytest.raises(HomeAssistantError, match="Theater"):
+        await hass.services.async_call(DOMAIN, "sync_time", {}, blocking=True)
+    up_client.send.assert_awaited_once()
+
+
 # ── Identity refresh at setup ──────────────────────────────────────────────────
 
 async def _setup_with_identity(hass, mock_client, *, title, model, sw_version, reply):

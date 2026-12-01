@@ -10,6 +10,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.anthemav_serial.config_flow import (
     _async_esphome_supported,
+    _connection_target,
     _parse_url,
     _url_key,
 )
@@ -183,15 +184,15 @@ async def test_socket_step_creates_entry(hass):
     assert result["result"].unique_id == result["data"]["id"]
 
 
-async def test_socket_step_falls_back_to_default_name(hass):
-    from custom_components.anthemav_serial.const import DEFAULT_NAME
-
+async def test_socket_step_rejects_a_port_with_no_anthem_behind_it(hass):
+    """A Gen1 unit answers "?" even in standby, so silence is a wrong port,
+    baud rate or device, not an entry worth creating."""
     result = await _add_via(
         hass, "socket", {"host": MOCK_HOST, "port": MOCK_PORT}, _probe_client(identity=None)
     )
-    assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert result["data"]["model"] == DEFAULT_NAME
-    assert "sw_version" not in result["data"]
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": "no_response"}
+    assert hass.config_entries.async_entries(DOMAIN) == []
 
 
 @pytest.mark.parametrize(
@@ -230,9 +231,49 @@ async def test_serial_step_uses_device_path_as_url(hass):
 
 async def test_user_step_allows_multiple_entries(hass, config_entry):
     """No hardware serial number exists, so the id is random per flow run."""
-    result = await _add_via(hass, "socket", {"host": MOCK_HOST, "port": MOCK_PORT}, _probe_client())
+    result = await _add_via(
+        hass, "socket", {"host": "10.0.0.5", "port": MOCK_PORT}, _probe_client()
+    )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert result["data"]["id"] != config_entry.unique_id
+
+
+@pytest.mark.parametrize(
+    ("step", "fields"),
+    [
+        ("socket", {"host": MOCK_HOST, "port": MOCK_PORT}),
+        # The same gateway port reached another way.
+        ("rfc2217", {"host": MOCK_HOST, "port": MOCK_PORT}),
+        ("esphome", {"host": MOCK_HOST, "port": MOCK_PORT, "encryption_key": "abc="}),
+    ],
+)
+async def test_user_step_refuses_a_connection_already_in_use(hass, config_entry, step, fields):
+    """Checked before probing: the existing entry holds the connection."""
+    client = _probe_client()
+    result = await _add_via(hass, step, fields, client)
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    client.start.assert_not_called()
+
+
+async def test_user_step_refuses_a_serial_device_already_in_use(hass):
+    MockConfigEntry(
+        domain=DOMAIN, title=MOCK_MODEL, data={**ENTRY_DATA, "url": "/dev/ttyUSB0"},
+        unique_id="other", version=2,
+    ).add_to_hass(hass)
+    result = await _add_via(
+        hass, "serial", {"device": "/dev/ttyUSB0", "baudrate": 9600}, _probe_client()
+    )
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+def test_connection_target_ignores_scheme_case_and_key():
+    target = _connection_target("socket://gw.local:4999")
+    assert _connection_target("rfc2217://GW.local:4999") == target
+    assert _connection_target("esphome://gw.local:4999?key=abc%3D") == target
+    assert _connection_target("socket://gw.local:5000") != target
+    assert _connection_target("/dev/ttyUSB0") == ("serial", "/dev/ttyUSB0")
 
 
 def test_parse_url_splits_known_schemes():
@@ -648,6 +689,24 @@ async def test_reconfigure_connection_error_keeps_entry(hass, config_entry):
     assert result["step_id"] == "socket"
     assert result["errors"] == {"base": "cannot_connect"}
     assert config_entry.data["url"] == MOCK_URL  # untouched on failure
+
+
+async def test_reconfigure_refuses_another_entrys_connection(hass, config_entry):
+    other = MockConfigEntry(
+        domain=DOMAIN, title="Other", data={**ENTRY_DATA, "url": "socket://10.0.0.5:4999"},
+        unique_id="other", version=2,
+    )
+    other.add_to_hass(hass)
+    with _patch_client(_probe_client()):
+        result = await config_entry.start_reconfigure_flow(hass)
+        result = await _pick(hass, result["flow_id"], "socket")
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"host": "10.0.0.5", "port": 4999}
+        )
+
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": "already_configured"}
+    assert config_entry.data["url"] == MOCK_URL
 
 
 # ── v1 → v2 migration ──────────────────────────────────────────────────────────

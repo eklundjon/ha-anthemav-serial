@@ -4,7 +4,11 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
+from homeassistant.exceptions import (
+    ConfigEntryNotReady,
+    HomeAssistantError,
+    ServiceValidationError,
+)
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
@@ -16,6 +20,7 @@ from .const import (
     CONF_ID,
     CONF_MODEL,
     CONF_SW_VERSION,
+    CONF_TIME_FORMAT_24HR,
     CONF_URL,
     DEFAULT_BAUDRATE,
     DOMAIN,
@@ -51,13 +56,22 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
         now = dt_util.now()
         day_cmd = f"STD{_PYTHON_TO_ANTHEM_DAY[now.weekday()]}"
+        failed: list[str] = []
         for entry_id, client in clients.items():
             entry = hass.config_entries.async_get_entry(entry_id)
-            use_24hr = bool(entry and entry.options.get("time_format_24hr", False))
+            use_24hr = bool(entry and entry.options.get(CONF_TIME_FORMAT_24HR, False))
             fmt_cmd = "STF1" if use_24hr else "STF0"
             time_str = now.strftime("%H:%M") if use_24hr else now.strftime("%I:%M%p")
             _LOGGER.debug("Sync time on %s: %s;%s;STC%s", entry_id, fmt_cmd, day_cmd, time_str)
-            await client.send(f"{fmt_cmd};{day_cmd};STC{time_str}")
+            # One unreachable processor mustn't keep the others from syncing.
+            try:
+                await client.send(f"{fmt_cmd};{day_cmd};STC{time_str}")
+            except CONNECTION_ERRORS as err:
+                name = entry.title if entry else entry_id
+                _LOGGER.debug("Sync time on %s failed: %s", name, err)
+                failed.append(name)
+        if failed:
+            raise HomeAssistantError(f"Could not sync the clock on {', '.join(failed)}")
 
     hass.services.async_register(
         DOMAIN, SERVICE_SYNC_TIME, _handle_sync_time, schema=vol.Schema({})

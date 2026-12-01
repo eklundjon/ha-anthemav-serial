@@ -53,7 +53,8 @@ async def async_setup_entry(
 class _AnthemSelectBase(AnthemEntity, SelectEntity):
     """Shared wiring: device info, message subscription, initial query."""
 
-    # True for entities whose state follows a zone's power; see _handle_connection.
+    # True for entities that stay unavailable until the device answers their
+    # query, at startup and again after a reconnect; see _handle_connection.
     _available_on_reply = False
 
 
@@ -62,6 +63,8 @@ class _AnthemSelectBase(AnthemEntity, SelectEntity):
         self._entry_id = entry.entry_id
         # Most selects live on the processor; the tuner one overrides below.
         self._attr_device_info = processor_device_info(entry)
+        if self._available_on_reply:
+            self._attr_available = False
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(
@@ -81,10 +84,10 @@ class _AnthemSelectBase(AnthemEntity, SelectEntity):
 
     @callback
     def _handle_connection(self, connected: bool) -> None:
-        # Unavailable on a drop; on reconnect re-query. Entities that follow a
-        # zone's power wait for the reply instead of turning available first:
-        # an off zone answers with zone-off text, and the stale value in
-        # between would flap.
+        # Unavailable on a drop; on reconnect re-query. Entities that wait for
+        # the reply don't turn available first: one that follows a zone's
+        # power would otherwise flap, since an off zone answers with zone-off
+        # text instead of a value.
         if not connected or not self._available_on_reply:
             self._attr_available = connected
             self.async_write_ha_state()
@@ -98,6 +101,8 @@ class _AnthemSelectBase(AnthemEntity, SelectEntity):
 
 class AnthemTunerModeSelect(_AnthemSelectBase):
     """Tuner mode (TH): Stereo / Hi-blend / Mono. Stateful."""
+
+    _available_on_reply = True
 
     _attr_icon = "mdi:radio"
     _attr_entity_category = EntityCategory.CONFIG
@@ -119,8 +124,9 @@ class AnthemTunerModeSelect(_AnthemSelectBase):
     def _handle_message(self, message: str) -> None:
         if m := self._re.match(message):
             option = TUNER_MODES[m.group(1)]
-            if option != self._attr_current_option:
+            if option != self._attr_current_option or not self._attr_available:
                 self._attr_current_option = option
+                self._attr_available = True
                 self.async_write_ha_state()
 
     async def async_select_option(self, option: str) -> None:
@@ -156,7 +162,6 @@ class AnthemRecordSourceSelect(_AnthemSelectBase):
         self._attr_options = list(self._labels.values())
         self._by_label = {v: k for k, v in self._labels.items()}
         self._attr_current_option: str | None = None
-        self._attr_available = False  # until the device reports a source
         # P4Sx, or simulcast P4X{audio}{video} (responses are audio-first).
         self._re_s = re.compile(r"^P4S([0-9c-jM])$")
         self._re_x = re.compile(r"^P4X([0-9c-j])[0-9c-j]$")
