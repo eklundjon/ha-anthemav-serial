@@ -8,6 +8,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -57,6 +58,14 @@ async def async_setup_entry(
     # triggers under RS-232 control, detaching them from their auto conditions.
     if entry.options.get(CONF_TRIGGER_CONTROL, False):
         entities += [AnthemTriggerSwitch(client, num, entry) for num in (1, 2, 3)]
+    else:
+        # Turned off (or never on): drop any trigger switches left from when it
+        # was on, rather than leaving them in the registry as unavailable.
+        registry = er.async_get(hass)
+        for num in (1, 2, 3):
+            unique_id = AnthemTriggerSwitch.unique_id_for(entry, num)
+            if entity_id := registry.async_get_entity_id("switch", DOMAIN, unique_id):
+                registry.async_remove(entity_id)
     async_add_entities(entities)
 
 
@@ -300,11 +309,15 @@ class AnthemTriggerSwitch(_AnthemSwitchBase, RestoreEntity):
     _attr_assumed_state = True  # no device feedback for trigger state
     _attr_entity_category = None  # a real control (drives external gear), not config
 
+    @staticmethod
+    def unique_id_for(entry: ConfigEntry, num: int) -> str:
+        return f"{entry.data[CONF_ID]}_trigger{num}"
+
     def __init__(self, client: AnthemClient, num: int, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
         self.num = num
         self._attr_name = f"Trigger {num}"
-        self._attr_unique_id = f"{entry.data[CONF_ID]}_trigger{num}"
+        self._attr_unique_id = self.unique_id_for(entry, num)
         self._attr_is_on = False  # optimistic; HA is the source of truth
 
     async def async_added_to_hass(self) -> None:

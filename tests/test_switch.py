@@ -248,6 +248,23 @@ async def test_trigger_switches_created_when_enabled(hass, mock_client):
     assert {f"{MOCK_ID}_trigger1", f"{MOCK_ID}_trigger2", f"{MOCK_ID}_trigger3"} <= uids
 
 
+async def test_trigger_switches_removed_when_trigger_control_turns_off(hass, mock_client):
+    """Not left behind in the registry as unavailable switches."""
+    entry = await _setup_with_options(hass, mock_client, {"trigger_control": True})
+    with (
+        patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
+        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
+    ):
+        # The options update reloads the entry.
+        hass.config_entries.async_update_entry(entry, options={"trigger_control": False})
+        await hass.async_block_till_done()
+
+    reg = er.async_get(hass)
+    uids = {e.unique_id for e in reg.entities.values() if e.domain == "switch"}
+    assert not {f"{MOCK_ID}_trigger{n}" for n in (1, 2, 3)} & uids
+    assert f"{MOCK_ID}_hp_mute" in uids  # the rest stay
+
+
 async def test_trigger_turn_on_asserts_mode_and_sets(hass, mock_client):
     await _setup_with_options(hass, mock_client, {"trigger_control": True})
     mock_client.send.reset_mock()
