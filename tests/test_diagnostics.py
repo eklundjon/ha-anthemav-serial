@@ -65,7 +65,6 @@ async def test_diagnostics_redacts_legacy_host_port_id(hass, mock_client):
     mock_client.traffic = lambda: TRAFFIC
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()

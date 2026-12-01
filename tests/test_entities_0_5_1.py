@@ -44,7 +44,6 @@ async def test_every_translation_key_has_a_name(hass, config_entry, mock_client)
     entry.add_to_hass(hass)
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -178,7 +177,6 @@ async def test_zone23_volume_floor_raises_a_saved_lower_limit(hass, mock_client)
     entry.add_to_hass(hass)
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -221,7 +219,6 @@ async def test_trigger_reapply_goes_through_the_paced_queue(hass, mock_client):
     entry.add_to_hass(hass)
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()

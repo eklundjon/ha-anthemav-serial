@@ -133,11 +133,10 @@ async def test_zone_trim_entities_created(hass, setup_integration):
 
 async def test_per_channel_tone_trims_disabled_by_default(hass, config_entry, mock_client):
     """Master + level trims ship enabled; per-channel bass/treble/balance off."""
-    from unittest.mock import AsyncMock, patch
+    from unittest.mock import patch
 
     with (
         patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client),
-        patch("custom_components.anthemav_serial.media_player.asyncio.sleep", AsyncMock()),
     ):
         await hass.config_entries.async_setup(config_entry.entry_id)
         await hass.async_block_till_done()
