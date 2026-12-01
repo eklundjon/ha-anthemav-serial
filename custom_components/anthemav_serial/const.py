@@ -346,7 +346,6 @@ _DTS_MATRIX_FX: dict[str, str] = {
 }
 _ON_OFF: dict[str, str] = {"0": "Off", "1": "On"}
 _AC3_STATUS: dict[str, str] = {"0": "Not AC3", "1": "2-Channel", "2": "Multichannel"}
-_SLEEP_TIMER: dict[str, str] = {"0": "Off", "1": "30 min", "2": "60 min", "3": "90 min"}
 
 # Extra per-zone attributes beyond power/source/volume/mute.
 # Each tuple: (ha_attr_name, cmd_suffix, enum_map or None, source_prefixed).
@@ -364,7 +363,6 @@ ZONE_EXTRA_ATTRS: list[tuple[str, str, dict[str, str] | None, bool]] = [
     # DSP / listening mode  (source-independent)
     ("compression",              "C",   {"0": "Normal", "1": "Reduced", "2": "Night"}, False),
     ("tone_bypass",              "TE",  {"0": "On", "1": "Off"},                       False),
-    ("sleep_timer",              "Z",   _SLEEP_TIMER,     False),
     # FX modes  (all source-prefixed)
     ("audio_fx",                 "E",   _FX_MODES,        True),
     ("dolby_stereo_fx",          "EF",  _FX_MODES,        True),
@@ -398,9 +396,3 @@ ZONE_1_ONLY_QUERY_SUFFIXES: frozenset[str] = frozenset({
     "E", "EF", "EE", "ES", "EU", "ET", "EW", "EX", "EY", "ED",
     "EMP", "EMC", "EMD", "EMG", "ER", "EN",
 })
-
-# Suffixes only valid for zones 2/3 (zone 1 uses the longer-suffix variants)
-# Zone 2/3 bass/treble/balance are number entities now, not media_player attrs.
-
-# Suffixes not queryable on any zone (write-only or push-only)
-NON_QUERYABLE_SUFFIXES: frozenset[str] = frozenset({"Z"})

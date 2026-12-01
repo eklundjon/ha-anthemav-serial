@@ -23,7 +23,6 @@ from .const import (
     DOMAIN,
     FOLLOW_MAIN_KEY,
     FOLLOW_MAIN_LABEL,
-    NON_QUERYABLE_SUFFIXES,
     SOUND_MODE_BY_NAME,
     SOUND_MODES,
     TUNER_MODES,
@@ -219,8 +218,7 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
                 return
             suffixes = [
                 suffix for _, suffix, _, _ in ZONE_EXTRA_ATTRS
-                if suffix not in NON_QUERYABLE_SUFFIXES
-                and (self.zone == ZONE_MAIN or suffix not in ZONE_1_ONLY_QUERY_SUFFIXES)
+                if self.zone == ZONE_MAIN or suffix not in ZONE_1_ONLY_QUERY_SUFFIXES
             ]
             # Paced here rather than through request_query: each send is a batch
             # of five, and the 0.5 s gap keeps the 64-byte buffer from overflowing.

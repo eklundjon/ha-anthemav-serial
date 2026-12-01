@@ -91,7 +91,7 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 | `P1P` / `P1P?` | Power | **Yes** | No | **Yes** | **Impl/Exp** |
 | `P1S` / `P1S?` (`P1X` simulcast) | Source select | **Yes** | No | **Yes** | **Impl/Exp** |
 | `P1VM` / `P1VM?` (`P1VMU/D`) | Master volume (MainMaxVol…−95.5 dB / 0.5) | **Yes** | No | **Yes** | **Impl/Exp** |
-| `P1M` / `P1MT` | Mute / mute-toggle (state in `P1?`) | via `P1?` | No | **Yes** | **Impl/Exp** |
+| `P1M` / `P1MT` | Mute / mute-toggle (state in `P1?`) | via `P1?` | No | **Yes** | **Impl/Exp** (with Main off, `P1M1` answers `Main Off`; `P1P1;P1M1` powers on muted, `P1M1` echoed 40 ms after `P1P1`) |
 | `P1SS` | Source seek up/down | — (momentary) | — | — | **Impl** (remote cmd) |
 | `P1TE` / `P1TE?` | Tone controls (0=bypassed,1=enabled) | **Yes** | No | ? | **Impl** ("Main Off" when zone off — Exp) |
 | `P1E…` / `P1E?` (+ EF/EE/ES/EU/ET/EW/EX/EY/ED/EB/EC/EM*/ER/EN) | Surround / processing mode per signal type | **Yes** | No | (on source change) | **Impl** (set `P1E{src}{mode}` — Exp; read as attrs) |
@@ -102,7 +102,7 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 | `P1LM` + `LF/LR/LB` | Balance: master + per-channel (±10 / 0.5) | **Yes** | No | ? | **Impl/Exp** |
 | `P1D?/P1DF?/P1DS?/P1A?/P1AD?` | Decoder / signal / AC3 status (read-only) | **Yes** | (read-only) | (on signal change) | Impl (attrs) |
 | `P1Q?` | Processing-mode text (LCD lower line) | **Yes** | (read-only) | ? | Impl (attr) |
-| `P1Z` | Sleep timer (Off/30/60/90) | **No** | **Yes** | No | **Exp** (set works; no query) |
+| `P1Z` | Sleep timer (Off/30/60/90) | **No** | **Yes** | No | **Exp** (set works; with Main on, `P1Z?`, `P1Z1` and `P1Z0` each answer only a blank line: no query, no echo. 2026-11-30) |
 | `SV1O` / `SV1M` | Power-up volume / max volume (MainMaxVol) | per-cmd `?` | No | ? | Doc |
 | `SZ*` | Speaker / bass-management config (sizes, crossovers, sub) — Main only | `a?` form | — | No | Doc |
 | `SP*` | Listener-position distances, lip-sync `SPG` — Main only | some `?` | — | No | Doc |
@@ -110,7 +110,7 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 | `SA1*` | Auto-on/off timer schedule (2 timers: wake/off time, source, level) | No | Yes | No | Doc |
 | `SO1*` | On-screen display config (Main OSD) | No | Yes | No | Doc |
 | `SW*`, `SEQ`, `STV` | Sub room-resonance filter, center EQ, TV size | some `?` | mostly | No | Doc |
-| `P1?` | Combined status `P1S{x}V{vol}M{m}D{u}E{v}` | **Yes** | — | — | **Impl** |
+| `P1?` | Combined status `P1S{x}V{vol}M{m}D{u}E{v}` | **Yes** | — | — | **Impl/Exp** (seen 2026-11-30 as two lines: `P1S7V-40.0M1D0`, then `E2`; zone entities ignore the bare `E2`, and the effect also arrives as `P1E…`) |
 | `P1s`, `P1z`, `P1U`, `P1G` | Show status / OSD message / menu nav / video-menu nav | — (actions) | Yes | No | Doc |
 
 ---
