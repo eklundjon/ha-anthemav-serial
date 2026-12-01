@@ -157,6 +157,11 @@ queued from before the drop are discarded, since the re-queries replace them.
 - **Write-only** controls (front-panel brightness, panel lock, triggers) have no
   device query, so they use `RestoreEntity` to restore their last value across
   restarts rather than coming up unknown.
+- **Actions** send through `AnthemEntity._async_send`, so a lost connection
+  fails the action with a `HomeAssistantError` instead of a raw `OSError`. Bad
+  input (an unknown source, sound mode or remote command) is a
+  `ServiceValidationError`, raised before anything is sent. Messages are
+  translated (`exceptions` in en.json), as are entity names.
 
 ## Config flow & options (config_flow.py)
 
@@ -173,6 +178,11 @@ connection, so a single-client gateway would just refuse the probe. The probe
 then sends `?`, and a port that opens but never answers is an error rather than
 an entry: a Gen1 unit answers `?` in standby too, so silence means a wrong
 port, wrong baud rate, or no Anthem.
+
+Reconfiguring onto the connection the entry already holds (a new ESPHome key,
+or a new baud rate on the same serial port) unloads the entry for the probe,
+since a single-client gateway or a serial port would refuse a second opener. A
+failed probe sets the entry back up on its old settings.
 
 ## Diagnostics (diagnostics.py)
 
