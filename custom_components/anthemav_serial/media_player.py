@@ -41,6 +41,8 @@ from .const import (
     cmd_volume,
     cmd_volume_down,
     cmd_volume_up,
+    conf_vol_max,
+    conf_vol_min,
     connection_signal,
     message_signal,
     source_labels,
@@ -90,8 +92,8 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
         # Saved limits below the zone's floor (0.5.0 and earlier offered -95.5 dB
         # for every zone) are raised to it; Zones 2/3 stop at -62.5 dB.
         floor = zone_volume_min(zone)
-        self._vol_min: float = max(entry.options.get(f"zone{zone}_vol_min", floor), floor)
-        self._vol_max: float = entry.options.get(f"zone{zone}_vol_max", VOLUME_MAX)
+        self._vol_min: float = max(entry.options.get(conf_vol_min(zone), floor), floor)
+        self._vol_max: float = entry.options.get(conf_vol_max(zone), VOLUME_MAX)
         if self._vol_max <= self._vol_min:
             self._vol_min, self._vol_max = floor, VOLUME_MAX
 
@@ -175,7 +177,9 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
         """(Re)request current state. Called on startup and after a reconnect."""
         if not self.hass:
             return
-        self._client.request_query(f"P{self.zone}P?;P{self.zone}?")
+        # Power only: a zone that's on answers P{z}P1, which queries the rest
+        # (P{z}?); one that's off has nothing more to report.
+        self._client.request_query(f"P{self.zone}P?")
         self._start_extra_attr_query()
 
     def _start_extra_attr_query(self) -> None:

@@ -36,6 +36,10 @@ async def test_no_entity_polls(hass, setup_integration):
         (f"{MOCK_ID}_zone1_bass", "P1BM+2.0"),  # Main bass trim (number)
         (f"{MOCK_ID}_zone1_tone", "P1TE1"),  # tone defeat (switch)
         (f"{MOCK_ID}_rec_source", "P4S1"),  # record output (select)
+        # Not zone-tracked, but queryable: these wait for the reply too.
+        (f"{MOCK_ID}_hp_volume", "HV-35.0"),  # (number)
+        (f"{MOCK_ID}_hp_mute", "HM0"),  # (switch)
+        (f"{MOCK_ID}_tuner_mode", "TH0"),  # (select)
     ],
 )
 async def test_zone_tracked_entities_wait_for_the_reply_after_reconnect(
@@ -64,10 +68,10 @@ async def test_zone_tracked_entities_wait_for_the_reply_after_reconnect(
 
 
 async def test_other_entities_come_back_on_reconnect(hass, setup_integration):
-    """Entities that don't follow a zone's power are available as soon as the
+    """Entities the device can't be asked about are available as soon as the
     connection is."""
     _, mock_client = setup_integration
-    eid = _eid(hass, f"{MOCK_ID}_hp_mute")
+    eid = _eid(hass, f"{MOCK_ID}_fp_brightness")
     mock_client._on_connection_lost()
     await hass.async_block_till_done()
     mock_client._on_connection_restored()

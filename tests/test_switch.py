@@ -211,6 +211,10 @@ async def test_headphone_mute_reflects_combined_status(hass, setup_integration):
 
 async def test_headphone_mute_turn_on_off(hass, setup_integration):
     _, mock_client = setup_integration
+    assert hass.states.get(_hp_mute_id(hass)).state == "unavailable"  # until H? is answered
+    mock_client._on_message("HS7V-35.0M0")
+    await hass.async_block_till_done()
+    assert hass.states.get(_hp_mute_id(hass)).state == "off"
     mock_client.send.reset_mock()
     await hass.services.async_call(
         "switch", "turn_on", {"entity_id": _hp_mute_id(hass)}, blocking=True

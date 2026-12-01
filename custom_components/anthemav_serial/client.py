@@ -73,6 +73,9 @@ class AnthemClient:
         # Paced queue of state queries (drained by _drain_queries, one every
         # QUERY_INTERVAL) so bursts don't overflow the 64-byte device buffer.
         self._query_queue: asyncio.Queue[str] = asyncio.Queue()
+        # What's in the queue, so a query several entities ask for (e.g. TH?
+        # from the tuner and its mode select) waits there only once.
+        self._queued: set[str] = set()
         self._running = False
         # Set by stop(): send() then refuses to reopen the connection, so a task
         # that fires after teardown can't leave a transport behind.
@@ -136,6 +139,7 @@ class AnthemClient:
         """Disconnect and stop the listener."""
         self._running = False
         self._stopped = True
+        self._clear_queries()
         for task in (self._listen_task, self._query_task):
             if task:
                 task.cancel()
@@ -215,14 +219,27 @@ class AnthemClient:
 
         Entities use this for startup / power-on re-queries so a burst of them
         doesn't overflow the device's 64-byte incoming buffer. Replies still
-        arrive via on_message like any other query.
+        arrive via on_message like any other query, and reach every entity, so
+        a command already waiting in the queue isn't queued again.
         """
+        if command in self._queued:
+            return
+        self._queued.add(command)
         self._query_queue.put_nowait(command)
+
+    def _clear_queries(self) -> None:
+        """Drop queued queries: after a drop, entities queue their own again on
+        reconnect, so anything left from before would only double the burst."""
+        while not self._query_queue.empty():
+            self._query_queue.get_nowait()
+            self._query_queue.task_done()
+        self._queued.clear()
 
     async def _drain_queries(self) -> None:
         """Send queued state queries one at a time, paced for the device buffer."""
         while True:
             command = await self._query_queue.get()
+            self._queued.discard(command)
             try:
                 await self.send(command)
             except Exception as err:  # noqa: BLE001 — one bad query must not stop the pump
@@ -237,6 +254,7 @@ class AnthemClient:
             await self._listen()  # returns on disconnect (fires on_connection_lost)
             if not self._running:
                 break
+            self._clear_queries()
             await self._reconnect()
             if self._running and self._on_connection_restored:
                 self._on_connection_restored()

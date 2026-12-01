@@ -46,8 +46,12 @@ async def test_tuner_mode_reflects_push(hass, setup_integration):
 
 async def test_tuner_mode_select_sends_command(hass, setup_integration):
     _, mock_client = setup_integration
-    mock_client.send.reset_mock()
     eid = _eid(hass, f"{MOCK_ID}_tuner_mode")
+    assert hass.states.get(eid).state == "unavailable"  # until TH? is answered
+    mock_client._on_message("TH0")
+    await hass.async_block_till_done()
+    assert hass.states.get(eid).state == "Stereo"
+    mock_client.send.reset_mock()
     await _select(hass, eid, "Hi-blend")
     mock_client.send.assert_called_once_with("TH1")
     assert hass.states.get(eid).state == "Hi-blend"

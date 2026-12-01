@@ -57,10 +57,12 @@
     },
     "error": {
       "cannot_connect": "Failed to connect — check the connection details",
-      "unknown": "Unexpected error"
+      "unknown": "Unexpected error",
+      "already_configured": "Another Anthem entry already uses this connection",
+      "no_response": "Connected, but no Anthem answered. Check that it's plugged in, and the port's serial settings (9600 baud, 8N1 for AVM and Statement models)"
     },
     "abort": {
-      "already_configured": "This device is already configured",
+      "already_configured": "An Anthem entry already uses this connection",
       "reconfigure_successful": "Connection updated successfully"
     }
   },

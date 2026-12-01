@@ -15,6 +15,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from .client import AnthemClient
 from .const import (
     CONF_ID,
+    CONF_TRIGGER_CONTROL,
     DOMAIN,
     ZONE_MAIN,
     ZONE_OFF_TEXT,
@@ -32,8 +33,6 @@ from .device import (
     zone_device_info,
 )
 from .entity import AnthemEntity
-
-CONF_TRIGGER_CONTROL = "trigger_control"
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,7 +63,8 @@ async def async_setup_entry(
 class _AnthemSwitchBase(AnthemEntity, SwitchEntity):
     """Shared wiring: device info, message subscription, initial query."""
 
-    # True for entities whose state follows a zone's power; see _handle_connection.
+    # True for entities that stay unavailable until the device answers their
+    # query, at startup and again after a reconnect; see _handle_connection.
     _available_on_reply = False
 
     _attr_entity_category = EntityCategory.CONFIG
@@ -74,6 +74,8 @@ class _AnthemSwitchBase(AnthemEntity, SwitchEntity):
         self._entry_id = entry.entry_id
         # Most switches live on the processor; zone/headphone ones override below.
         self._attr_device_info = processor_device_info(entry)
+        if self._available_on_reply:
+            self._attr_available = False
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(
@@ -93,10 +95,10 @@ class _AnthemSwitchBase(AnthemEntity, SwitchEntity):
 
     @callback
     def _handle_connection(self, connected: bool) -> None:
-        # Unavailable on a drop; on reconnect re-query. Entities that follow a
-        # zone's power wait for the reply instead of turning available first:
-        # an off zone answers with zone-off text, and the stale value in
-        # between would flap.
+        # Unavailable on a drop; on reconnect re-query. Entities that wait for
+        # the reply don't turn available first: one that follows a zone's
+        # power would otherwise flap, since an off zone answers with zone-off
+        # text instead of a value.
         if not connected or not self._available_on_reply:
             self._attr_available = connected
             self.async_write_ha_state()
@@ -129,7 +131,6 @@ class AnthemToneDefeatSwitch(_AnthemSwitchBase):
         self._attr_name = "Tone defeat"
         self._attr_unique_id = f"{entry.data[CONF_ID]}_zone{zone}_tone"
         self._attr_is_on: bool | None = None
-        self._attr_available = False  # until the zone reports its tone state
         self._re = re.compile(rf"^P{zone}TE([01])$")
         self._power_off = frozenset({f"P{zone}P0", ZONE_OFF_TEXT[zone], "Unit Off"})
         self._power_on = f"P{zone}P1"
@@ -211,6 +212,8 @@ class AnthemPanelLockSwitch(_AnthemSwitchBase, RestoreEntity):
 class AnthemAutoTimersSwitch(_AnthemSwitchBase):
     """Master enable for the auto on/off timers (STE)."""
 
+    _available_on_reply = True
+
     _attr_icon = "mdi:timer-cog-outline"
     _attr_entity_registry_enabled_default = False  # rarely used
 
@@ -228,8 +231,9 @@ class AnthemAutoTimersSwitch(_AnthemSwitchBase):
     def _handle_message(self, message: str) -> None:
         if m := self._re.match(message):
             is_on = m.group(1) == "1"
-            if is_on != self._attr_is_on:
+            if is_on != self._attr_is_on or not self._attr_available:
                 self._attr_is_on = is_on
+                self._attr_available = True
                 self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs: Any) -> None:
@@ -247,6 +251,8 @@ class AnthemHeadphoneMuteSwitch(_AnthemSwitchBase):
     """Headphone mute (HM). Independent of zone power, queried via H?; state
     also rides along in the combined HSuVvMw status.
     """
+
+    _available_on_reply = True
 
     _attr_icon = "mdi:headphones-off"
     _attr_entity_category = None  # a primary control, not config
@@ -267,8 +273,9 @@ class AnthemHeadphoneMuteSwitch(_AnthemSwitchBase):
     def _handle_message(self, message: str) -> None:
         if m := (self._re.match(message) or self._re_combined.match(message)):
             is_on = m.group(1) == "1"
-            if is_on != self._attr_is_on:
+            if is_on != self._attr_is_on or not self._attr_available:
                 self._attr_is_on = is_on
+                self._attr_available = True
                 self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs: Any) -> None:

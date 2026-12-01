@@ -4,8 +4,6 @@ from typing import Any
 
 DOMAIN = "anthemav_serial"
 
-DEFAULT_NAME = "Anthem AVM50"
-
 # The reply to "?": "<model> v<version> <build date>", e.g.
 # "AVM 50v v3.09 Aug 21 2012-12:07:09".
 IDENTITY_RE = re.compile(r"^(.+?)\s+(v\d+\.\S+)\s+(.+)$")
@@ -52,6 +50,24 @@ DEFAULT_BAUDRATE = 9600
 DEFAULT_ESPHOME_PORT = 6053
 # The ESPHome device's API encryption key, carried in the URL as serialx's ?key=.
 CONF_ENCRYPTION_KEY = "encryption_key"
+
+# Options-flow keys. Source renames are "source_<key>"; volume limits are
+# "zone<n>_vol_min" / "zone<n>_vol_max" (see the helpers below).
+CONF_HIDDEN_SOURCES = "hidden_sources"
+CONF_TIME_FORMAT_24HR = "time_format_24hr"
+CONF_TRIGGER_CONTROL = "trigger_control"
+
+
+def conf_source_name(key: str) -> str:
+    return f"source_{key}"
+
+
+def conf_vol_min(zone: int) -> str:
+    return f"zone{zone}_vol_min"
+
+
+def conf_vol_max(zone: int) -> str:
+    return f"zone{zone}_vol_max"
 
 # Zone identifiers
 ZONE_MAIN = 1
@@ -252,9 +268,9 @@ SELECTABLE_SOURCES: dict[str, str] = {
 def source_labels(options: Mapping[str, Any]) -> dict[str, str]:
     """Source key -> label for the user-facing pickers: the selectable inputs
     with the options-flow renames applied and hidden ones left out."""
-    hidden = set(options.get("hidden_sources", []))
+    hidden = set(options.get(CONF_HIDDEN_SOURCES, []))
     return {
-        idx: options.get(f"source_{idx}", default_name)
+        idx: options.get(conf_source_name(idx), default_name)
         for idx, default_name in SELECTABLE_SOURCES.items()
         if idx not in hidden
     }

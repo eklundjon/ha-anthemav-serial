@@ -38,7 +38,9 @@ async def async_get_config_entry_diagnostics(
     try:
         identity = await client.query_one("?", match=is_identity)
     except CONNECTION_ERRORS as err:
-        identity = f"error: {type(err).__name__}: {err}"
+        # The type only: serialx's message names the host, which this file
+        # otherwise redacts along with the URL.
+        identity = f"error: {type(err).__name__}"
 
     registry = er.async_get(hass)
     entities = []

@@ -190,7 +190,7 @@ automation:
 - Zones 2 and 3 have fewer attributes and trims than Main. They're stereo downmix zones, so that's the hardware.
 - Zone 2 and 3 volume moves in 1.25 dB steps; Main moves in 0.5 dB.
 - Front panel brightness, panel lock and triggers can't be queried. Home Assistant restores their last value after a restart instead of reading it back.
-- Gen1 reports no serial number, so adding the same unit twice isn't detected and creates two entries.
+- Gen1 reports no serial number, so the same unit added through two different connections (two gateways, say) isn't detected and creates two entries. Adding a connection another entry already uses is refused.
 
 ## Related projects
 

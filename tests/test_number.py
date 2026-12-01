@@ -13,6 +13,13 @@ def _eid(hass, unique_id: str) -> str:
     return e.entity_id
 
 
+async def _report(hass, client, *messages: str) -> None:
+    """Feed device replies; the numbers are unavailable until the first one."""
+    for message in messages:
+        client._on_message(message)
+    await hass.async_block_till_done()
+
+
 async def _set(hass, eid: str, value: float) -> None:
     await hass.services.async_call(
         "number", "set_value", {"entity_id": eid, "value": value}, blocking=True
@@ -55,6 +62,7 @@ async def test_volume_reflects_combined_status(hass, setup_integration):
 
 async def test_volume_set_sends_command(hass, setup_integration):
     _, mock_client = setup_integration
+    await _report(hass, mock_client, "HV-35.0")
     mock_client.send.reset_mock()
     await _set(hass, _eid(hass, f"{MOCK_ID}_hp_volume"), 0.0)
     mock_client.send.assert_called_once_with("HV+0.00")
@@ -64,6 +72,7 @@ async def test_volume_set_sends_command(hass, setup_integration):
 
 async def test_bass_set_sends_command(hass, setup_integration):
     _, mock_client = setup_integration
+    await _report(hass, mock_client, "HB+0.0")
     mock_client.send.reset_mock()
     await _set(hass, _eid(hass, f"{MOCK_ID}_hp_bass"), 6.0)
     mock_client.send.assert_called_once_with("HB+6.00")
@@ -78,13 +87,22 @@ async def test_treble_reflects_push(hass, setup_integration):
 
 async def test_balance_set_rounds_to_step(hass, setup_integration):
     _, mock_client = setup_integration
+    await _report(hass, mock_client, "HL+0.0")
     mock_client.send.reset_mock()
     await _set(hass, _eid(hass, f"{MOCK_ID}_hp_balance"), 2.5)
     mock_client.send.assert_called_once_with("HL+2.50")
 
 
+async def test_headphone_numbers_wait_for_the_first_reply(hass, setup_integration):
+    eid = _eid(hass, f"{MOCK_ID}_hp_volume")
+    assert hass.states.get(eid).state == "unavailable"
+    await _report(hass, setup_integration[1], "HS7V-35.0M0")  # the combined H? reply
+    assert hass.states.get(eid).state == "-35.0"
+
+
 async def test_headphone_numbers_available_with_main_off(hass, setup_integration):
-    """The headphone output is independent of zone power — never unavailable."""
+    """The headphone output is independent of zone power: zone-off text
+    doesn't make it unavailable."""
     on_message = setup_integration[1]._on_message
     on_message("HV-35.0")
     on_message("Main Off")

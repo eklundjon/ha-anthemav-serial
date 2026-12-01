@@ -77,9 +77,12 @@ async def test_diagnostics_redacts_legacy_host_port_id(hass, mock_client):
 
 async def test_diagnostics_survives_a_failed_identity_query(hass, setup_integration):
     entry, mock_client = setup_integration
-    mock_client.query_one = AsyncMock(side_effect=serialx.SerialException("proxy gone"))
+    mock_client.query_one = AsyncMock(
+        side_effect=serialx.SerialException("Error connecting to proxy.local:6053")
+    )
     mock_client.traffic = lambda: TRAFFIC
 
     diag = await async_get_config_entry_diagnostics(hass, entry)
 
-    assert diag["identity"] == "error: SerialException: proxy gone"
+    # The error type only: serialx's message names the host.
+    assert diag["identity"] == "error: SerialException"

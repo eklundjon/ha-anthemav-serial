@@ -361,6 +361,66 @@ async def test_request_query_pump_survives_a_failing_query(monkeypatch):
     assert sent == ["P1TE?", "P4S?"]
 
 
+def test_request_query_skips_a_command_already_waiting():
+    """Replies reach every entity, so two asking for the same thing need one send."""
+    client = AnthemClient("socket://host:14000", 9600)
+    for q in ("TH?", "P4S?", "TH?"):
+        client.request_query(q)
+    assert client._query_queue.qsize() == 2
+
+
+async def test_request_query_requeues_once_the_command_went_out(monkeypatch):
+    import custom_components.anthemav_serial.client as client_mod
+
+    monkeypatch.setattr(client_mod, "QUERY_INTERVAL", 0)
+    client = AnthemClient("socket://host:14000", 9600)
+    sent: list[str] = []
+
+    async def fake_send(cmd):
+        sent.append(cmd)
+
+    client.send = fake_send
+    task = asyncio.create_task(client._drain_queries())
+    client.request_query("TH?")
+    await client._query_queue.join()
+    client.request_query("TH?")  # a later ask, e.g. after power-on
+    await client._query_queue.join()
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    assert sent == ["TH?", "TH?"]
+
+
+async def test_supervise_drops_queued_queries_on_a_drop():
+    """Entities queue their own again on reconnect; leftovers would double up."""
+    reader, writer = _make_stream(lines=[b""])  # immediate EOF
+    client = AnthemClient("socket://host:14000", 9600)
+    client._reader, client._writer = reader, writer
+    client._running = True
+    client.request_query("P1TE?")
+    queued_at_reconnect: list[int] = []
+
+    async def fake_reconnect():
+        queued_at_reconnect.append(client._query_queue.qsize())
+        client._running = False
+
+    with patch.object(client, "_reconnect", side_effect=fake_reconnect):
+        await client._supervise()
+
+    assert queued_at_reconnect == [0]
+    client.request_query("P1TE?")  # the dedupe set was cleared too
+    assert client._query_queue.qsize() == 1
+
+
+async def test_stop_drops_queued_queries():
+    client = AnthemClient("socket://host:14000", 9600)
+    client.request_query("P1TE?")
+    await client.stop()
+    assert client._query_queue.empty()
+
+
 async def test_stop_cancels_query_task():
     reader, writer = _make_stream()
     client = await _connected_client(reader, writer)

@@ -54,7 +54,9 @@ device path).
 - **Writing:** `send()` is serialized by a lock. `request_query()` enqueues a
   state query drained one per `QUERY_INTERVAL` — a burst of add-time / power-on
   re-queries then trickles out instead of overflowing the device's **64-byte
-  incoming buffer**.
+  incoming buffer**. A command already waiting in the queue isn't queued again
+  (every entity sees every reply, so `TH?` from both the tuner and its mode
+  select needs one send), and the queue is emptied on a drop and on `stop()`.
 - **Callbacks:** `set_handlers(on_message, on_connection_lost, on_connection_restored)`.
 - **Traffic capture:** every line sent and received is kept for diagnostics: the
   first 500 after `start()` (all the startup queries and how this model
@@ -138,11 +140,14 @@ created, never afterwards. Registering it also yields the registry id that
 **Outage:** the read loop detects the drop → `on_connection_lost` → router
 broadcasts `connection_signal(False)` → all entities go unavailable, while
 `_supervise` retries with backoff. On success → `on_connection_restored` →
-`connection_signal(True)` → entities re-query and repopulate.
+`connection_signal(True)` → entities re-query and repopulate. Queries still
+queued from before the drop are discarded, since the re-queries replace them.
 
 ## State conventions
 
-- **Queryable** entities start unavailable until the first reply.
+- **Queryable** entities start unavailable until the first reply, and after a
+  reconnect wait for it again. The remotes are the exception: their commands
+  work whatever the zone's state, so they follow the connection only.
 - **Zone-power-tracked** entities (zone media_players, tone defeat, record
   output, Main/zone trims) go unavailable while their zone is off — the device
   answers a query for an off zone with zone-off text (`Main Off`, …).
@@ -158,6 +163,14 @@ while preserving a stable internal `id` (there's no hardware serial number), so
 device + history survive. Options cover source rename/hide, per-zone volume
 limits, clock format, and the opt-in trigger control.
 
+Before probing, the flow refuses a connection another entry already uses: the
+same host and port under any network scheme (the ESPHome key doesn't count), or
+the same device path. Checking first matters because the other entry holds the
+connection, so a single-client gateway would just refuse the probe. The probe
+then sends `?`, and a port that opens but never answers is an error rather than
+an entry: a Gen1 unit answers `?` in standby too, so silence means a wrong
+port, wrong baud rate, or no Anthem.
+
 ## Diagnostics (diagnostics.py)
 
 The config entry's diagnostics are aimed at supporting a model nobody here has:
@@ -169,14 +182,17 @@ live identity reply, every entity's state, and the client's traffic capture.
 
 `sync_time` is registered once in `async_setup` (domain-wide, not per entry). It
 broadcasts: syncs every loaded entry to HA's current time, each using its own
-clock-format option, and errors if none are loaded.
+clock-format option, and errors if none are loaded. An unreachable processor
+doesn't stop the others; the action syncs the rest, then fails naming it.
 
 ## Testing
 
 Unit tests run without hardware against a mocked `AnthemClient`
 (`tests/conftest.py`): the router (`test_message_router.py`), each platform, the
 connection outage/reconnect path (`test_connection.py`), and the client itself
-(`test_client.py`). CI runs the shared workflows from
+(`test_client.py`). `test_query_pacing.py` sets up against a fake device
+instead, through the real client and its query queue, to see what actually goes
+out on the wire. CI runs the shared workflows from
 [eklundjon/ha-workflows](https://github.com/eklundjon/ha-workflows): ruff over
 the whole repo, then the suite on the declared minimum (HA 2025.2) and the
 latest (`requirements_ha_latest.txt`), with a coverage gate. hassfest and HACS

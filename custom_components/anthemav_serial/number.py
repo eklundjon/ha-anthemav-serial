@@ -177,7 +177,8 @@ class AnthemHeadphoneNumber(AnthemEntity, NumberEntity):
 
     Each maps to one H{letter} command, is queried on add, and tracks the
     device's echo. The headphone output is independent of zone power, so these
-    stay available regardless of which zones are on.
+    stay available regardless of which zones are on, once the device has
+    answered.
     """
 
     _attr_native_unit_of_measurement = "dB"
@@ -212,6 +213,7 @@ class AnthemHeadphoneNumber(AnthemEntity, NumberEntity):
         self._attr_native_step = step
         self._attr_entity_category = category
         self._attr_native_value: float | None = None
+        self._attr_available = False  # until the device answers the query
         self._re = re.compile(rf"^H{letter}([+-]\d+\.\d+)$")
         self._attr_device_info = headphone_device_info(entry)
 
@@ -230,9 +232,11 @@ class AnthemHeadphoneNumber(AnthemEntity, NumberEntity):
 
     @callback
     def _handle_connection(self, connected: bool) -> None:
-        self._attr_available = connected
-        self.async_write_ha_state()
-        if connected:
+        # Unavailable on a drop; on reconnect, available again with the reply.
+        if not connected:
+            self._attr_available = False
+            self.async_write_ha_state()
+        else:
             self._client.request_query(f"H{self._letter}?")
 
     @callback
@@ -243,8 +247,9 @@ class AnthemHeadphoneNumber(AnthemEntity, NumberEntity):
         if m is None:
             return
         value = round(float(m.group(1)) / self._step) * self._step
-        if value != self._attr_native_value:
+        if value != self._attr_native_value or not self._attr_available:
             self._attr_native_value = value
+            self._attr_available = True
             self.async_write_ha_state()
 
     async def async_set_native_value(self, value: float) -> None:

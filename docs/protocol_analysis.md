@@ -31,6 +31,10 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 - **No hardware serial number.** `?` returns only model, firmware version and
   build date, e.g. `AVM 50v v3.09 Aug 21 2012-12:07:09` — no unit-unique id.
   (Exp)
+- **Standby still answers.** With every zone off, `?` returns the identity,
+  `P{z}P?` returns `P{z}P0`, and `TH?`, `TT?`, `STE?` and `H?` return their
+  values. So the config flow treats a silent port as "no Anthem here", and those
+  entities can wait for their first reply. (Exp 2026-11-30, AVM 50v)
 - **Identity replies can arrive with junk in front.** A reconfigure probe on a
   second connection, while the entry's own client was still querying through a
   gateway that accepts two clients, once read `P1A7AVM 50v v3.09 ...`: a `P1A`
@@ -63,7 +67,7 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 | `t1T`/`t2T`/`t3T` | 12V trigger outputs | No | Yes | No | **Impl** (outputs reset off on power-up → re-applied) |
 | `St{n}S`/`St{n}C` | Trigger condition table (path/source) | No | Yes | No | Doc |
 | `STF`/`STF?` | Clock format (12/24 hr) | **Yes** | No | ? | **Impl** (queried in options flow) |
-| `STC`/`STC?`, `STD`/`STD?` | Current time / day-of-week | **Yes** | No | ? | **Impl** (set by `sync_time` service) |
+| `STC`/`STC?`, `STD`/`STD?` | Current time / day-of-week | **Yes** | No | ? | **Exp** (set by `sync_time`: `STF0;STD2;STC08:55PM` read back as `STF0`, `STD2`, `STC 8:55PM`, so the reply space-pads the hour) |
 | `SN` | **Rename a source** | **Destructive** — see note | Yes | No | **Exp** (querying `SN…?` *renames* the input; never probe live) |
 | `SVM` | **Master** mute attenuation, all zones+HP (0–30 dB) | No | Yes | No | Doc |
 | `SSB`/`SSB?`, `SSF`/`SSF?`, `SST`/`SST?` | Serial baud / flow / Tx status | **Yes** | No | No | Doc (don't change baud over the live link) |
@@ -149,6 +153,8 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 
 > Note (CSV line 205): tuner commands work **regardless of main power**, but
 > while main is off each reply gets an extra `Main Off` appended.
+> Seen in standby (2026-11-30): `TH?` → `TH0`, then `Unit Off` as a separate
+> line; `TT?` → `TFT 87.5` with nothing after it.
 
 | Command(s) | Function | Query | Write-only | Push | Confirmed |
 |---|---|---|---|---|---|
