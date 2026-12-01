@@ -253,7 +253,7 @@ class AnthemHeadphoneNumber(AnthemEntity, NumberEntity):
             self.async_write_ha_state()
 
     async def async_set_native_value(self, value: float) -> None:
-        await self._client.send(self._send_cmd(value))
+        await self._async_send(self._send_cmd(value))
         self._attr_native_value = round(value / self._step) * self._step
         self.async_write_ha_state()
 
@@ -345,6 +345,6 @@ class AnthemZoneTrimNumber(AnthemEntity, NumberEntity):
             self._client.request_query(f"{self._prefix}?")
 
     async def async_set_native_value(self, value: float) -> None:
-        await self._client.send(cmd_trim(self._prefix, value, self._step))
+        await self._async_send(cmd_trim(self._prefix, value, self._step))
         self._attr_native_value = round(value / self._step) * self._step
         self.async_write_ha_state()

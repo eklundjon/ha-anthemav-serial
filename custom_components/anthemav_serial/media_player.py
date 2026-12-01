@@ -13,12 +13,14 @@ from homeassistant.components.media_player import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .client import CONNECTION_ERRORS, AnthemClient
 from .const import (
     CONF_ID,
+    DOMAIN,
     FOLLOW_MAIN_KEY,
     FOLLOW_MAIN_LABEL,
     NON_QUERYABLE_SUFFIXES,
@@ -360,35 +362,35 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
     # --- Commands ---
 
     async def async_turn_on(self) -> None:
-        await self._client.send(cmd_power(self.zone, True))
+        await self._async_send(cmd_power(self.zone, True))
 
     async def async_turn_off(self) -> None:
-        await self._client.send(cmd_power(self.zone, False))
+        await self._async_send(cmd_power(self.zone, False))
 
     async def async_set_volume_level(self, volume: float) -> None:
         db = volume * (self._vol_max - self._vol_min) + self._vol_min
-        await self._client.send(cmd_volume(self.zone, db))
+        await self._async_send(cmd_volume(self.zone, db))
 
     async def async_volume_up(self) -> None:
         # Use the device's native step rather than the base class's 10% nudge.
-        await self._client.send(cmd_volume_up(self.zone))
+        await self._async_send(cmd_volume_up(self.zone))
 
     async def async_volume_down(self) -> None:
-        await self._client.send(cmd_volume_down(self.zone))
+        await self._async_send(cmd_volume_down(self.zone))
 
     async def async_mute_volume(self, mute: bool) -> None:
-        await self._client.send(cmd_mute(self.zone, mute))
+        await self._async_send(cmd_mute(self.zone, mute))
 
     async def async_select_source(self, source: str) -> None:
         source_id = self._source_by_name.get(source)
         if source_id is None:
-            _LOGGER.warning(
-                "Zone %s: unknown source %r — known sources: %s",
-                self.zone, source, list(self._source_by_name),
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_source",
+                translation_placeholders={"source": source},
             )
-            return
         _LOGGER.debug("Zone %s: selecting source %r (id=%s)", self.zone, source, source_id)
-        await self._client.send(cmd_source(self.zone, source_id))
+        await self._async_send(cmd_source(self.zone, source_id))
         if source_id == FOLLOW_MAIN_KEY:
             # Every other source is echoed back, but P{z}SM isn't (checked on an
             # AVM 50v), so ask; the device then answers P{z}SM.
@@ -397,18 +399,17 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
     async def async_select_sound_mode(self, sound_mode: str) -> None:
         mode = SOUND_MODE_BY_NAME.get(sound_mode)
         if mode is None:
-            _LOGGER.warning(
-                "Zone %s: unknown sound mode %r — known: %s",
-                self.zone, sound_mode, list(SOUND_MODE_BY_NAME),
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_sound_mode",
+                translation_placeholders={"sound_mode": sound_mode},
             )
-            return
         if self._source_id is None:
             # P{z}E sets the effect for the active source, so we need to know it.
-            _LOGGER.warning(
-                "Zone %s: cannot set sound mode — active source unknown", self.zone
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="sound_mode_needs_source"
             )
-            return
-        await self._client.send(cmd_sound_mode(self.zone, self._source_id, mode))
+        await self._async_send(cmd_sound_mode(self.zone, self._source_id, mode))
 
 
 
@@ -539,7 +540,7 @@ class AnthemTunerEntity(AnthemEntity, MediaPlayerEntity):
             self.async_write_ha_state()
 
     async def async_media_next_track(self) -> None:
-        await self._client.send("T+")
+        await self._async_send("T+")
 
     async def async_media_previous_track(self) -> None:
-        await self._client.send("T-")
+        await self._async_send("T-")

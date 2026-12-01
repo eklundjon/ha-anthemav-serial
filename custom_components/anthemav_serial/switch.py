@@ -167,13 +167,13 @@ class AnthemToneDefeatSwitch(_AnthemSwitchBase):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         # Defeat on -> bypass the tone controls (TE0).
-        await self._client.send(cmd_tone_controls(self.zone, False))
+        await self._async_send(cmd_tone_controls(self.zone, False))
         self._attr_is_on = True
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         # Defeat off -> normal operation, tone controls enabled (TE1).
-        await self._client.send(cmd_tone_controls(self.zone, True))
+        await self._async_send(cmd_tone_controls(self.zone, True))
         self._attr_is_on = False
         self.async_write_ha_state()
 
@@ -209,12 +209,12 @@ class AnthemPanelLockSwitch(_AnthemSwitchBase, RestoreEntity):
             self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_panel_lock(True))
+        await self._async_send(cmd_panel_lock(True))
         self._attr_is_on = True
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_panel_lock(False))
+        await self._async_send(cmd_panel_lock(False))
         self._attr_is_on = False
         self.async_write_ha_state()
 
@@ -247,12 +247,12 @@ class AnthemAutoTimersSwitch(_AnthemSwitchBase):
                 self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_auto_timers(True))
+        await self._async_send(cmd_auto_timers(True))
         self._attr_is_on = True
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_auto_timers(False))
+        await self._async_send(cmd_auto_timers(False))
         self._attr_is_on = False
         self.async_write_ha_state()
 
@@ -289,12 +289,12 @@ class AnthemHeadphoneMuteSwitch(_AnthemSwitchBase):
                 self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_hp_mute(True))
+        await self._async_send(cmd_hp_mute(True))
         self._attr_is_on = True
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_hp_mute(False))
+        await self._async_send(cmd_hp_mute(False))
         self._attr_is_on = False
         self.async_write_ha_state()
 
@@ -333,11 +333,11 @@ class AnthemTriggerSwitch(_AnthemSwitchBase, RestoreEntity):
             self._client.request_query(cmd_trigger(self.num, True))
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_trigger(self.num, True))
+        await self._async_send(cmd_trigger(self.num, True))
         self._attr_is_on = True
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_trigger(self.num, False))
+        await self._async_send(cmd_trigger(self.num, False))
         self._attr_is_on = False
         self.async_write_ha_state()

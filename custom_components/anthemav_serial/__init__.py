@@ -53,7 +53,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def _handle_sync_time(call: ServiceCall) -> None:
         entries: list[AnthemConfigEntry] = hass.config_entries.async_loaded_entries(DOMAIN)
         if not entries:
-            raise ServiceValidationError("No Anthem device is loaded to sync")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="nothing_to_sync"
+            )
 
         now = dt_util.now()
         day_cmd = f"STD{_PYTHON_TO_ANTHEM_DAY[now.weekday()]}"
@@ -72,7 +74,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 _LOGGER.debug("Sync time on %s failed: %s", entry.title, err)
                 failed.append(entry.title)
         if failed:
-            raise HomeAssistantError(f"Could not sync the clock on {', '.join(failed)}")
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="sync_failed",
+                translation_placeholders={"names": ", ".join(failed)},
+            )
 
     hass.services.async_register(
         DOMAIN, SERVICE_SYNC_TIME, _handle_sync_time, schema=vol.Schema({})

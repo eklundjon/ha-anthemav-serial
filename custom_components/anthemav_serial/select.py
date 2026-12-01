@@ -130,7 +130,7 @@ class AnthemTunerModeSelect(_AnthemSelectBase):
                 self.async_write_ha_state()
 
     async def async_select_option(self, option: str) -> None:
-        await self._client.send(cmd_tuner_mode(self._by_label[option]))
+        await self._async_send(cmd_tuner_mode(self._by_label[option]))
         self._attr_current_option = option
         self.async_write_ha_state()
 
@@ -188,7 +188,7 @@ class AnthemRecordSourceSelect(_AnthemSelectBase):
             self._client.request_query("P4S?")
 
     async def async_select_option(self, option: str) -> None:
-        await self._client.send(cmd_rec_source(self._by_label[option]))
+        await self._async_send(cmd_rec_source(self._by_label[option]))
         self._attr_current_option = option
         self.async_write_ha_state()
 
@@ -217,6 +217,6 @@ class AnthemBrightnessSelect(_AnthemSelectBase, RestoreEntity):
             self._attr_current_option = last.state
 
     async def async_select_option(self, option: str) -> None:
-        await self._client.send(cmd_fp_brightness(self._by_label[option]))
+        await self._async_send(cmd_fp_brightness(self._by_label[option]))
         self._attr_current_option = option
         self.async_write_ha_state()

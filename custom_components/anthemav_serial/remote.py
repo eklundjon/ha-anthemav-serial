@@ -14,12 +14,14 @@ from homeassistant.components.remote import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .client import AnthemClient
 from .const import (
     CONF_ID,
+    DOMAIN,
     SELECTABLE_SOURCES,
     ZONE_2,
     ZONE_3,
@@ -156,12 +158,12 @@ class AnthemRemoteEntity(AnthemEntity, RemoteEntity):
             self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_power(self.zone, True))
+        await self._async_send(cmd_power(self.zone, True))
         self._attr_is_on = True
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._client.send(cmd_power(self.zone, False))
+        await self._async_send(cmd_power(self.zone, False))
         self._attr_is_on = False
         self.async_write_ha_state()
 
@@ -173,18 +175,16 @@ class AnthemRemoteEntity(AnthemEntity, RemoteEntity):
         for cmd in command:
             device_cmd = _resolve_command(self.zone, cmd)
             if device_cmd is None:
-                _LOGGER.warning(
-                    "Remote zone %s: unknown command %r — valid commands: "
-                    "volume_up, volume_down, mute_toggle, source_seek_up, "
-                    "source_seek_down, power_on, power_off, bypass, enable, "
-                    "sleep_off, sleep_30, sleep_60, sleep_90, source_{key}",
-                    self.zone, cmd,
+                # Checked for every command before any is sent.
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="unknown_remote_command",
+                    translation_placeholders={"command": cmd},
                 )
-                continue
             sends += [device_cmd] * num_repeats
         # The delay goes between sends (it's what keeps a burst from
         # overflowing the device's 64-byte buffer), not after the last one.
         for i, device_cmd in enumerate(sends):
             if i and delay_secs:
                 await asyncio.sleep(delay_secs)
-            await self._client.send(device_cmd)
+            await self._async_send(device_cmd)

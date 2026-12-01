@@ -151,8 +151,9 @@ async def test_sync_time_no_devices_raises(hass):
 
     assert await async_setup_component(hass, DOMAIN, {})
     assert hass.services.has_service(DOMAIN, "sync_time")
-    with pytest.raises(ServiceValidationError):
+    with pytest.raises(ServiceValidationError) as err:
         await hass.services.async_call(DOMAIN, "sync_time", {}, blocking=True)
+    assert str(err.value) == "No Anthem is loaded to sync"
 
 
 async def test_sync_time_stacks_all_commands_in_one_send(hass, setup_integration):
@@ -204,8 +205,9 @@ async def test_sync_time_reaches_the_others_when_one_processor_is_down(hass, moc
         entry.runtime_data = AnthemRuntimeData(client=client, processor_device_id="x")
         entry.mock_state(hass, ConfigEntryState.LOADED)
 
-    with pytest.raises(HomeAssistantError, match="Theater"):
+    with pytest.raises(HomeAssistantError) as err:
         await hass.services.async_call(DOMAIN, "sync_time", {}, blocking=True)
+    assert str(err.value) == "Couldn't reach Theater to sync the clock"
     up_client.send.assert_awaited_once()
 
 

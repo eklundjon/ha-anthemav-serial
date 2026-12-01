@@ -112,6 +112,15 @@
       "source_name_reserved": "\"Main\" is taken: Zone 2, Zone 3 and the record output use it to follow the main zone"
     }
   },
+  "exceptions": {
+    "not_sent": { "message": "Couldn't reach the Anthem, so the command wasn't sent" },
+    "unknown_source": { "message": "{source} isn't one of this zone's sources" },
+    "unknown_sound_mode": { "message": "{sound_mode} isn't a sound mode" },
+    "sound_mode_needs_source": { "message": "The sound mode is set per input, and the Anthem hasn't reported the active input yet" },
+    "unknown_remote_command": { "message": "Unknown remote command {command}. See the README for the list" },
+    "nothing_to_sync": { "message": "No Anthem is loaded to sync" },
+    "sync_failed": { "message": "Couldn't reach {names} to sync the clock" }
+  },
   "issues": {
     "foreign_entry": {
       "title": "Anthem entry from a different integration",
