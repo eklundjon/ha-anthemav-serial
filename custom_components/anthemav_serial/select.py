@@ -110,7 +110,7 @@ class AnthemTunerModeSelect(_AnthemSelectBase):
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
         self._attr_device_info = tuner_device_info(entry)
-        self._attr_name = "Mode"
+        self._attr_translation_key = "tuner_mode"
         self._attr_unique_id = f"{entry.data[CONF_ID]}_tuner_mode"
         self._attr_options = list(TUNER_MODES.values())
         self._by_label = {v: k for k, v in TUNER_MODES.items()}
@@ -155,7 +155,7 @@ class AnthemRecordSourceSelect(_AnthemSelectBase):
 
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
-        self._attr_name = "Record output"
+        self._attr_translation_key = "record_output"
         self._attr_unique_id = f"{entry.data[CONF_ID]}_rec_source"
         # Main (follow the main zone) plus the renamed, non-hidden inputs.
         self._labels = {REC_MAIN_KEY: REC_MAIN_LABEL, **source_labels(entry.options)}
@@ -205,7 +205,7 @@ class AnthemBrightnessSelect(_AnthemSelectBase, RestoreEntity):
 
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
-        self._attr_name = "Front panel brightness"
+        self._attr_translation_key = "panel_brightness"
         self._attr_unique_id = f"{entry.data[CONF_ID]}_fp_brightness"
         self._attr_options = list(FP_BRIGHTNESS.values())
         self._by_label = {v: k for k, v in FP_BRIGHTNESS.items()}

@@ -138,7 +138,7 @@ class AnthemToneDefeatSwitch(_AnthemSwitchBase):
         super().__init__(client, entry)
         self.zone = zone
         self._attr_device_info = zone_device_info(entry, zone)
-        self._attr_name = "Tone defeat"
+        self._attr_translation_key = "tone_defeat"
         self._attr_unique_id = f"{entry.data[CONF_ID]}_zone{zone}_tone"
         self._attr_is_on: bool | None = None
         self._re = re.compile(rf"^P{zone}TE([01])$")
@@ -192,7 +192,7 @@ class AnthemPanelLockSwitch(_AnthemSwitchBase, RestoreEntity):
 
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
-        self._attr_name = "Front panel lock"
+        self._attr_translation_key = "panel_lock"
         self._attr_unique_id = f"{entry.data[CONF_ID]}_panel_lock"
         # No query; default off, restored from last state, then tracked.
         self._attr_is_on = False
@@ -229,7 +229,7 @@ class AnthemAutoTimersSwitch(_AnthemSwitchBase):
 
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
-        self._attr_name = "Auto on/off timers"
+        self._attr_translation_key = "auto_timers"
         self._attr_unique_id = f"{entry.data[CONF_ID]}_auto_timers"
         self._attr_is_on: bool | None = None
         self._re = re.compile(r"^STE([01])$")
@@ -270,7 +270,7 @@ class AnthemHeadphoneMuteSwitch(_AnthemSwitchBase):
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
         self._attr_device_info = headphone_device_info(entry)
-        self._attr_name = "Mute"
+        self._attr_translation_key = "headphone_mute"
         self._attr_unique_id = f"{entry.data[CONF_ID]}_hp_mute"
         self._attr_is_on: bool | None = None
         self._re = re.compile(r"^HM([01])$")
@@ -317,7 +317,8 @@ class AnthemTriggerSwitch(_AnthemSwitchBase, RestoreEntity):
     def __init__(self, client: AnthemClient, num: int, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
         self.num = num
-        self._attr_name = f"Trigger {num}"
+        self._attr_translation_key = "trigger"
+        self._attr_translation_placeholders = {"num": str(num)}
         self._attr_unique_id = self.unique_id_for(entry, num)
         self._attr_is_on = False  # optimistic; HA is the source of truth
 

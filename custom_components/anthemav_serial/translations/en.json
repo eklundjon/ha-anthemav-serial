@@ -112,6 +112,43 @@
       "source_name_reserved": "\"Main\" is taken: Zone 2, Zone 3 and the record output use it to follow the main zone"
     }
   },
+  "entity": {
+    "number": {
+      "volume": { "name": "Volume" },
+      "bass": { "name": "Bass" },
+      "treble": { "name": "Treble" },
+      "balance": { "name": "Balance" },
+      "level_front": { "name": "Front level" },
+      "level_center": { "name": "Center level" },
+      "level_surround": { "name": "Surround level" },
+      "level_back": { "name": "Back level" },
+      "level_sub": { "name": "Sub level" },
+      "level_lfe": { "name": "LFE level" },
+      "bass_front": { "name": "Front bass" },
+      "bass_center": { "name": "Center bass" },
+      "bass_surround": { "name": "Surround bass" },
+      "bass_back": { "name": "Back bass" },
+      "treble_front": { "name": "Front treble" },
+      "treble_center": { "name": "Center treble" },
+      "treble_surround": { "name": "Surround treble" },
+      "treble_back": { "name": "Back treble" },
+      "balance_front": { "name": "Front balance" },
+      "balance_surround": { "name": "Surround balance" },
+      "balance_back": { "name": "Back balance" }
+    },
+    "select": {
+      "tuner_mode": { "name": "Mode" },
+      "record_output": { "name": "Record output" },
+      "panel_brightness": { "name": "Front panel brightness" }
+    },
+    "switch": {
+      "tone_defeat": { "name": "Tone defeat" },
+      "panel_lock": { "name": "Front panel lock" },
+      "auto_timers": { "name": "Auto on/off timers" },
+      "headphone_mute": { "name": "Mute" },
+      "trigger": { "name": "Trigger {num}" }
+    }
+  },
   "exceptions": {
     "not_sent": { "message": "Couldn't reach the Anthem, so the command wasn't sent" },
     "unknown_source": { "message": "{source} isn't one of this zone's sources" },

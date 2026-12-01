@@ -246,6 +246,9 @@ async def test_trigger_switches_created_when_enabled(hass, mock_client):
     reg = er.async_get(hass)
     uids = {e.unique_id for e in reg.entities.values() if e.domain == "switch"}
     assert {f"{MOCK_ID}_trigger1", f"{MOCK_ID}_trigger2", f"{MOCK_ID}_trigger3"} <= uids
+    assert hass.states.get(_trigger_id(hass, 2)).attributes["friendly_name"] == (
+        f"{MOCK_MODEL} Trigger 2"
+    )
 
 
 async def test_trigger_switches_removed_when_trigger_control_turns_off(hass, mock_client):
