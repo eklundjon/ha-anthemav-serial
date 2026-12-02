@@ -111,7 +111,10 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 | `SO1*` | On-screen display config (Main OSD) | No | Yes | No | Doc |
 | `SW*`, `SEQ`, `STV` | Sub room-resonance filter, center EQ, TV size | some `?` | mostly | No | Doc |
 | `P1?` | Combined status `P1S{x}V{vol}M{m}D{u}E{v}` | **Yes** | — | — | **Impl/Exp** (seen 2026-11-30 as two lines: `P1S7V-40.0M1D0`, then `E2`; zone entities ignore the bare `E2`, and the effect also arrives as `P1E…`) |
-| `P1s`, `P1z`, `P1U`, `P1G` | Show status / OSD message / menu nav / video-menu nav | — (actions) | Yes | No | Doc |
+| `P1s` | Show status: model, firmware, day and time on the front panel (and OSD) | — (action) | Yes | No | **Exp** (no RS-232 reply) |
+| `P1z{x}{text}` | Message on front-panel LCD (and OSD) line x=1,2 | — (action) | Yes | No | **Exp**: no reply; shown briefly, then the home screen returns. The LCD shows **20** characters; up to 21 are accepted, 22+ answer `Invalid Command` and show nothing. With Main off it answers `Main Off` |
+| `P1U{key}` | Setup menu, one key per command: `o` open, `q` quit, `u`/`d`/`l`/`r`, `s` select, `e` back, `0`-`9` | — (action) | Yes | No | **Exp**: `o` opens it (on "Video output"); `u`, `d`, `s`, `e` work but each answers **`Invalid Command`** anyway; `r` and `2` did nothing at the top level; `q` closes it and the unit re-sends Main's whole status (`P4S`, `P1S`, `P1E*`, `P1D`, levels), as `e` does when it leaves the menu |
+| `P1G` | Video adjustment menu / colour bar (AVM 50, D2 only) | — (action) | Yes | No | Doc |
 
 ---
 
