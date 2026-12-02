@@ -96,6 +96,17 @@ Main also exposes the decoder and processing status as read-only attributes, for
 
 The tuner is a `media_player` too. It's **on** while any zone has the tuner selected, and **idle** otherwise. The frequency shows as the media title (e.g. `FM 91.7 MHz`), and next/previous track seek stations.
 
+To tune to a frequency, use `media_player.play_media` with the station as the content id: `FM 101.1`, `AM 1010`, or just the number. The tuner covers FM 87.5–107.9 MHz and AM 530–1710 kHz; anything else is refused rather than clamped.
+
+```yaml
+action: media_player.play_media
+target:
+  entity_id: media_player.avm_50v_tuner
+data:
+  media_content_type: channel
+  media_content_id: FM 101.1
+```
+
 ### Switches
 
 | Switch | Device | Notes |
