@@ -22,12 +22,16 @@ from .client import AnthemClient
 from .const import (
     CONF_ID,
     DOMAIN,
+    MENU_KEYS,
+    MENU_ZONES,
     SELECTABLE_SOURCES,
     ZONE_2,
     ZONE_3,
     ZONE_MAIN,
     ZONE_OFF_TEXT,
+    cmd_menu_key,
     cmd_power,
+    cmd_show_status,
     cmd_sleep_timer,
     cmd_tone_controls,
     cmd_volume_down,
@@ -70,7 +74,14 @@ def _resolve_command(zone: int, cmd: str) -> str | None:
       source_{key}              — e.g. source_0 (CD), source_5 (DVD1)
       bypass / enable           — tone controls: bypass (defeat) or enable
       sleep_off / sleep_30 / sleep_60 / sleep_90  — sleep timer (minutes)
+      status                    — show the zone's status on the front panel
+      menu / exit / up / down / left / right / select / back / digit_0..9
+                                — setup-menu navigation (Main and Zone 2)
     """
+    if cmd == "status":
+        return cmd_show_status(zone)
+    if cmd in MENU_KEYS:
+        return cmd_menu_key(zone, MENU_KEYS[cmd]) if zone in MENU_ZONES else None
     if cmd == "volume_up":
         return cmd_volume_up(zone)
     if cmd == "volume_down":

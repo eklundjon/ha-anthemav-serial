@@ -57,3 +57,17 @@ async def test_connection_restored_dispatches_true(hass):
     _make_router(hass).connection_restored()
     await hass.async_block_till_done()
     assert seen == [True]
+
+
+async def test_invalid_command_after_a_menu_key_is_expected(hass, caplog):
+    """Menu keys work but the unit answers "Invalid Command" to each anyway."""
+    router = _make_router(hass)
+    router._client.last_command = "P1Ud"
+    with caplog.at_level(logging.WARNING):
+        router.dispatch("Invalid Command")
+    assert "Invalid Command" not in caplog.text
+
+    router._client.last_command = "P1VMU"
+    with caplog.at_level(logging.WARNING):
+        router.dispatch("Invalid Command")
+    assert "Invalid Command" in caplog.text

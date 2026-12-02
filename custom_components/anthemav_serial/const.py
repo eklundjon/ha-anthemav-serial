@@ -164,6 +164,30 @@ def cmd_compression(key: str) -> str:
     return f"P1C{key}"
 
 
+# Setup-menu keys (P{z}U), like the remote's navigation buttons. Main and Zone 2
+# have the menu; Zone 3 has no on-screen display. Each key works but the
+# device answers "Invalid Command" to it anyway (checked on an AVM 50v).
+MENU_KEYS: dict[str, str] = {
+    "menu": "o", "exit": "q", "up": "u", "down": "d", "left": "l", "right": "r",
+    "select": "s", "back": "e", **{f"digit_{n}": str(n) for n in range(10)},
+}
+MENU_ZONES = frozenset({1, 2})
+# Front-panel / OSD message lines (P{z}z): the LCD shows 20 characters.
+MESSAGE_LINE_LENGTH = 20
+
+
+def cmd_menu_key(zone: int, key: str) -> str:
+    return f"P{zone}U{key}"
+
+
+def cmd_show_status(zone: int) -> str:
+    return f"P{zone}s"
+
+
+def cmd_message(zone: int, line: int, text: str) -> str:
+    return f"P{zone}z{line}{text}"
+
+
 def cmd_rec_source(key: str) -> str:
     # P4S: set the record output source (key is a source char or "M" = Main).
     return f"P4S{key}"

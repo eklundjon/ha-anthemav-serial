@@ -296,3 +296,51 @@ async def test_sleep_90_command_zone3(hass, setup_integration):
         blocking=True,
     )
     mock_client.send.assert_called_once_with("P3Z3")  # 90 min
+
+
+# ── Status and setup-menu navigation ───────────────────────────────────────────
+
+async def _send(hass, zone, *commands):
+    await hass.services.async_call(
+        "remote", "send_command",
+        {"entity_id": remote_entity_id(hass, zone), "command": list(commands), "delay_secs": 0},
+        blocking=True,
+    )
+
+
+@pytest.mark.parametrize("zone", [ZONE_MAIN, ZONE_2, ZONE_3])
+async def test_status_command(hass, setup_integration, zone):
+    _, mock_client = setup_integration
+    mock_client.send.reset_mock()
+    await _send(hass, zone, "status")
+    mock_client.send.assert_called_once_with(f"P{zone}s")
+
+
+async def test_menu_navigation_commands(hass, setup_integration):
+    _, mock_client = setup_integration
+    mock_client.send.reset_mock()
+    await _send(
+        hass, ZONE_MAIN,
+        "menu", "down", "up", "left", "right", "select", "back", "digit_7", "exit",
+    )
+    assert [c.args[0] for c in mock_client.send.call_args_list] == [
+        "P1Uo", "P1Ud", "P1Uu", "P1Ul", "P1Ur", "P1Us", "P1Ue", "P1U7", "P1Uq",
+    ]
+
+
+async def test_zone2_has_the_menu_too(hass, setup_integration):
+    _, mock_client = setup_integration
+    mock_client.send.reset_mock()
+    await _send(hass, ZONE_2, "menu")
+    mock_client.send.assert_called_once_with("P2Uo")
+
+
+async def test_zone3_has_no_menu(hass, setup_integration):
+    """Zone 3 has no on-screen display, so no setup menu to drive."""
+    from homeassistant.exceptions import ServiceValidationError
+
+    _, mock_client = setup_integration
+    mock_client.send.reset_mock()
+    with pytest.raises(ServiceValidationError):
+        await _send(hass, ZONE_3, "menu")
+    mock_client.send.assert_not_called()
