@@ -154,6 +154,16 @@ def cmd_fp_brightness(key: str) -> str:
     return f"FP{key}"
 
 
+# P1C: dynamic-range compression, Main only. Settable only while Main is
+# decoding Dolby Digital; otherwise the device answers "Parameter Out-of-range".
+COMPRESSION_MODES: dict[str, str] = {"0": "Normal", "1": "Reduced", "2": "Night"}
+PARAMETER_OUT_OF_RANGE = "Parameter Out-of-range"
+
+
+def cmd_compression(key: str) -> str:
+    return f"P1C{key}"
+
+
 def cmd_rec_source(key: str) -> str:
     # P4S: set the record output source (key is a source char or "M" = Main).
     return f"P4S{key}"
@@ -361,7 +371,7 @@ ZONE_EXTRA_ATTRS: list[tuple[str, str, dict[str, str] | None, bool]] = [
     ("ac3_status",               "A",   _AC3_STATUS,      True),
     ("ac3_dialog_normalization", "AD",  None,             True),
     # DSP / listening mode  (source-independent)
-    ("compression",              "C",   {"0": "Normal", "1": "Reduced", "2": "Night"}, False),
+    ("compression",              "C",   COMPRESSION_MODES, False),
     ("tone_bypass",              "TE",  {"0": "On", "1": "Off"},                       False),
     # FX modes  (all source-prefixed)
     ("audio_fx",                 "E",   _FX_MODES,        True),

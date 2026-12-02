@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_call_later
 
 from .client import CONNECTION_ERRORS, AnthemClient
 from .const import (
@@ -425,6 +426,36 @@ _ZONE_POWER_OFF = {
 }
 
 
+# The tuner's ranges, as the AVM 50v accepts them (it clamps anything outside,
+# silently): FM 87.5-107.9 MHz in 0.1, AM 530-1710 kHz in 10.
+FM_MIN_TENTHS, FM_MAX_TENTHS = 875, 1079
+AM_MIN_KHZ, AM_MAX_KHZ = 530, 1710
+# Station changes aren't echoed, and a seek takes a while, so the station is
+# asked for this many seconds after one.
+TUNER_SEEK_RECHECK = (2.0, 6.0)
+
+_STATION_RE = re.compile(
+    r"^\s*(?:(FM|AM)\s*)?(\d+(?:\.\d+)?)\s*(?:MHz|kHz)?\s*$", re.IGNORECASE
+)
+
+
+def tuner_command(station: str) -> str | None:
+    """The set command for a station like "FM 101.1", "AM 1010", "101.1" or
+    "1010" (the band follows from the number), or None if it isn't one."""
+    if (m := _STATION_RE.match(station)) is None:
+        return None
+    value = float(m.group(2))
+    band = (m.group(1) or ("FM" if value < 200 else "AM")).upper()
+    if band == "FM":
+        tenths = round(value * 10)
+        if abs(value * 10 - tenths) > 1e-6 or not FM_MIN_TENTHS <= tenths <= FM_MAX_TENTHS:
+            return None
+        return f"TFT{tenths // 10}.{tenths % 10}"
+    if value != int(value) or int(value) % 10 or not AM_MIN_KHZ <= value <= AM_MAX_KHZ:
+        return None
+    return f"TAT{int(value)}"
+
+
 class AnthemTunerEntity(AnthemEntity, MediaPlayerEntity):
     """Built-in tuner — on when any zone has tuner selected as source."""
 
@@ -432,6 +463,7 @@ class AnthemTunerEntity(AnthemEntity, MediaPlayerEntity):
     _attr_supported_features = (
         MediaPlayerEntityFeature.NEXT_TRACK
         | MediaPlayerEntityFeature.PREVIOUS_TRACK
+        | MediaPlayerEntityFeature.PLAY_MEDIA
     )
     _attr_media_content_type = MediaType.MUSIC
 
@@ -545,6 +577,28 @@ class AnthemTunerEntity(AnthemEntity, MediaPlayerEntity):
 
     async def async_media_next_track(self) -> None:
         await self._async_send("T+")
+        self._recheck_station_after_seek()
 
     async def async_media_previous_track(self) -> None:
         await self._async_send("T-")
+        self._recheck_station_after_seek()
+
+    async def async_play_media(self, media_type: str, media_id: str, **kwargs: Any) -> None:
+        """Tune to a station: "FM 101.1", "AM 1010", or just the number."""
+        if (command := tuner_command(media_id)) is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_station",
+                translation_placeholders={"station": media_id},
+            )
+        await self._async_send(command)
+        # Not echoed (checked on an AVM 50v, Main on and off), so ask.
+        self._client.request_query("TT?")
+
+    def _recheck_station_after_seek(self) -> None:
+        for delay in TUNER_SEEK_RECHECK:
+            self.async_on_remove(async_call_later(self.hass, delay, self._query_station))
+
+    @callback
+    def _query_station(self, _now: Any) -> None:
+        self._client.request_query("TT?")

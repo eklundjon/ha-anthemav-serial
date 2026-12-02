@@ -198,3 +198,87 @@ async def test_brightness_restores_last_state(hass, config_entry, mock_client):
         await hass.async_block_till_done()
 
     assert hass.states.get("select.avm_50v_front_panel_brightness").state == "Medium"
+
+
+# ── Compression (Main) ───────────────────────────────────────────────────────────
+
+def _compression_id(hass) -> str:
+    return _eid(hass, f"{MOCK_ID}_zone1_compression")
+
+
+async def test_compression_queries_on_add_and_waits_for_the_reply(hass, setup_integration):
+    _, mock_client = setup_integration
+    sent = [c.args[0] for c in mock_client.send.call_args_list if c.args]
+    assert "P1C?" in sent
+    assert hass.states.get(_compression_id(hass)).state == "unavailable"
+
+    mock_client._on_message("P1C2")
+    await hass.async_block_till_done()
+    assert hass.states.get(_compression_id(hass)).state == "Night"
+
+
+async def test_compression_follows_main_power(hass, setup_integration):
+    """P1C? answers "Main Off" while Main is off, so the select is unavailable
+    then, and asks again when Main comes on."""
+    _, mock_client = setup_integration
+    mock_client._on_message("P1C0")
+    mock_client._on_message("Main Off")
+    await hass.async_block_till_done()
+    assert hass.states.get(_compression_id(hass)).state == "unavailable"
+
+    mock_client.send.reset_mock()
+    mock_client._on_message("P1P1")
+    await hass.async_block_till_done()
+    sent = [c.args[0] for c in mock_client.send.call_args_list if c.args]
+    assert "P1C?" in sent
+
+
+async def test_compression_set_waits_for_the_echo(hass, setup_integration):
+    from unittest.mock import AsyncMock
+
+    _, mock_client = setup_integration
+    mock_client._on_message("P1C0")
+    await hass.async_block_till_done()
+    mock_client.query_one = AsyncMock(return_value="P1C1")
+
+    await _select(hass, _compression_id(hass), "Reduced")
+
+    assert mock_client.query_one.await_args.args[0] == "P1C1"
+    match = mock_client.query_one.await_args.kwargs["match"]
+    assert match("P1C1") and match("Parameter Out-of-range")
+    assert not match("P1C0")  # a heartbeat of the old value isn't the answer
+
+
+async def test_compression_refused_outside_dolby_digital(hass, setup_integration):
+    """The device refuses P1C unless Main is decoding Dolby Digital."""
+    from unittest.mock import AsyncMock
+
+    import pytest
+    from homeassistant.exceptions import ServiceValidationError
+
+    _, mock_client = setup_integration
+    mock_client._on_message("P1C0")
+    await hass.async_block_till_done()
+    mock_client.query_one = AsyncMock(return_value="Parameter Out-of-range")
+
+    with pytest.raises(ServiceValidationError) as err:
+        await _select(hass, _compression_id(hass), "Night")
+    assert str(err.value) == (
+        "Compression can only be changed while Main is playing Dolby Digital"
+    )
+    assert hass.states.get(_compression_id(hass)).state == "Normal"
+
+
+async def test_compression_set_with_the_connection_down(hass, setup_integration):
+    from unittest.mock import AsyncMock
+
+    import pytest
+    from homeassistant.exceptions import HomeAssistantError
+
+    _, mock_client = setup_integration
+    mock_client._on_message("P1C0")
+    await hass.async_block_till_done()
+    mock_client.query_one = AsyncMock(side_effect=OSError("gone"))
+
+    with pytest.raises(HomeAssistantError, match="Couldn't reach the Anthem"):
+        await _select(hass, _compression_id(hass), "Night")

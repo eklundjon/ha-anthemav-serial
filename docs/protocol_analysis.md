@@ -95,7 +95,7 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 | `P1SS` | Source seek up/down | — (momentary) | — | — | **Impl** (remote cmd) |
 | `P1TE` / `P1TE?` | Tone controls (0=bypassed,1=enabled) | **Yes** | No | ? | **Impl** ("Main Off" when zone off — Exp) |
 | `P1E…` / `P1E?` (+ EF/EE/ES/EU/ET/EW/EX/EY/ED/EB/EC/EM*/ER/EN) | Surround / processing mode per signal type | **Yes** | No | (on source change) | **Impl** (set `P1E{src}{mode}` — Exp; read as attrs) |
-| `P1C` / `P1C?` | Dynamic-range compression | **Yes** | No | ? | Impl (read as attr) |
+| `P1C` / `P1C?` | Dynamic-range compression (Dolby Digital only, per the reference) | **Yes** | No | heartbeat (`P1C0` repeats) | **Exp** (read as attr). `P1C?` → `P1C0` with Main on, `Main Off` with it off. Settable **only while decoding Dolby Digital**: with Main on SAT1 and no signal (`P1D70`), `P1C0`, `P1C1` and `P1C2` all answered `Parameter Out-of-range` (2026-11-30); while playing Dolby Digital (`P1D21`, `P1Q5.1`) each was accepted and **echoed** (`P1C1` → `P1C1`), and `P1C?` agreed (2026-12-01) |
 | `P1VF/VC/VR/VB/VS/VL` + `?` | Per-channel **level** trims (front/ctr/surr/back ±10, sub +20−30, LFE +0−10) — **per current source** | **Yes** | No | **Yes** | **Impl/Exp** (number entities; **pushed** in the power-on/source-change flood; no-signal reply `P1VF +0.0` has a space) |
 | `P1BM` + `BF/BC/BR/BB` | Bass: master + per-channel (±12 / 0.5) | **Yes** | No | ? | **Impl/Exp** (master `P1BM+12.0`; per-channel disabled-by-default) |
 | `P1TM` + `TF/TC/TR/TB` | Treble: master + per-channel (±12 / 0.5) | **Yes** | No | ? | **Impl/Exp** |
@@ -155,15 +155,30 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 > while main is off each reply gets an extra `Main Off` appended.
 > Seen in standby (2026-11-30): `TH?` → `TH0`, then `Unit Off` as a separate
 > line; `TT?` → `TFT 87.5` with nothing after it.
+>
+> Also in standby (2026-11-30): `TFT88.1`, `TFTU`, `TFTD`, `T+` and `TFP11` are
+> accepted but **not echoed**: each answers only `Unit Off`, and `TT?` shows the
+> result, so the integration has to query after a change. `T+` left the station
+> where it was after 5 s (no station found, or seek doesn't run in standby).
+> Preset queries answer with a space after the `=`: `TFS11= 87.5`, `TAS1= 530`,
+> each followed by `Unit Off`. On this unit all 18 FM and 6 AM presets were at
+> those defaults.
+>
+> With Main on (2026-12-01): station sets still aren't echoed. Out-of-range
+> frequencies clamp silently: AM accepts **530-1710** kHz (`TAT520` → 530,
+> `TAT1715` → 1710; the reference says 540-1600), FM 87.5-107.9 (`TFT87.4` →
+> 87.5, `TFT108.0` → 107.9), and `TFT88.15` truncates to 88.1. `TT?` pads with
+> a space below 1000 kHz / 100 MHz: `TAT 530`, `TAT1600`, `TFT 88.1`,
+> `TFT107.9`.
 
 | Command(s) | Function | Query | Write-only | Push | Confirmed |
 |---|---|---|---|---|---|
 | `TH` / `TH?` | Tuner mode (Stereo/Hi-blend/Mono) | **Yes** | No | ? | **Impl** |
-| `TAT` / `TFT` (+ `U`/`D`) | Set AM/FM frequency, step up/down | via `TT?` | No | ? | Doc |
-| `T+` / `T-` | Seek up / down | — | — | — | Doc |
+| `TAT` / `TFT` (+ `U`/`D`) | Set AM/FM frequency, step up/down | via `TT?` | No | **No** (Main on or off) | **Impl/Exp** (`media_player.play_media`; asks `TT?` after) |
+| `T+` / `T-` | Seek up / down | — | — | No (standby) | **Impl/Exp** (next/previous track; asks `TT?` 2 s and 6 s after) |
 | `TT?` | Current station → `TAT{xxxx}` / `TFT{xxx.x}` | **Yes** | — | ? | **Impl** (queried on startup/reconnect) |
-| `TAP` / `TFP` | Recall AM / FM-band preset | — | Yes | — | Doc |
-| `TAS`/`TASy?`, `TFS`/`TFSxy?` | Set / query station presets | **Yes** | No | No | Doc |
+| `TAP` / `TFP` | Recall AM / FM-band preset | — | Yes | No (standby) | **Exp** (`TFP11` recalled FM1 preset 1) |
+| `TAS`/`TASy?`, `TFS`/`TFSxy?` | Set / query station presets | **Yes** | No | No | **Exp** (queries; reply `TFSxy= zzz.z`). Set untested |
 
 ---
 

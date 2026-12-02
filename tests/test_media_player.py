@@ -826,3 +826,69 @@ async def test_tuner_mark_unavailable(hass, setup_integration):
 
     state = hass.states.get(tuner_entity_id(hass))
     assert state.state == "unavailable"
+
+
+# ── Tuner: stations ────────────────────────────────────────────────────────────
+
+async def _tuner_ready(hass, mock_client) -> str:
+    mock_client._on_message("P1S0")  # any zone source makes the tuner available
+    await hass.async_block_till_done()
+    mock_client.send.reset_mock()
+    return tuner_entity_id(hass)
+
+
+async def test_tuner_seek_asks_for_the_station_once_it_settles(hass, setup_integration):
+    """Station changes aren't echoed, so the shown frequency would go stale."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    _, mock_client = setup_integration
+    entity_id = await _tuner_ready(hass, mock_client)
+    await hass.services.async_call(
+        "media_player", "media_next_track", {"entity_id": entity_id}, blocking=True
+    )
+    assert [c.args[0] for c in mock_client.send.call_args_list] == ["T+"]
+
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=7))
+    await hass.async_block_till_done()
+    assert [c.args[0] for c in mock_client.send.call_args_list] == ["T+", "TT?", "TT?"]
+
+    mock_client._on_message("TFT 101.1")
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).attributes["media_title"] == "FM 101.1 MHz"
+
+
+@pytest.mark.parametrize(
+    ("station", "command"),
+    [("FM 101.1", "TFT101.1"), ("88.1", "TFT88.1"), ("AM 1010", "TAT1010"), ("530", "TAT530")],
+)
+async def test_tuner_play_media_tunes_and_asks(hass, setup_integration, station, command):
+    _, mock_client = setup_integration
+    entity_id = await _tuner_ready(hass, mock_client)
+    await hass.services.async_call(
+        "media_player", "play_media",
+        {"entity_id": entity_id, "media_content_type": "channel", "media_content_id": station},
+        blocking=True,
+    )
+    assert [c.args[0] for c in mock_client.send.call_args_list] == [command, "TT?"]
+
+
+@pytest.mark.parametrize("station", ["FM 108.1", "87.4", "88.15", "AM 1715", "AM 1015", "Jazz"])
+async def test_tuner_play_media_refuses_what_the_tuner_would_clamp(
+    hass, setup_integration, station
+):
+    """The AVM clamps out-of-range frequencies silently; refuse them instead."""
+    from homeassistant.exceptions import ServiceValidationError
+
+    _, mock_client = setup_integration
+    entity_id = await _tuner_ready(hass, mock_client)
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            "media_player", "play_media",
+            {"entity_id": entity_id, "media_content_type": "channel", "media_content_id": station},
+            blocking=True,
+        )
+    assert str(err.value).startswith(f"{station} isn't a tuner station")
+    mock_client.send.assert_not_called()
