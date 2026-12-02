@@ -172,6 +172,19 @@ MENU_KEYS: dict[str, str] = {
     "select": "s", "back": "e", **{f"digit_{n}": str(n) for n in range(10)},
 }
 MENU_ZONES = frozenset({1, 2})
+# The video processor's menu (P1G, AVM 50 / D2 only): no reply, no
+# "Invalid Command". Its 'f' (colour bars) opened a brightness slider on the
+# AVM 50v, so it isn't offered.
+VIDEO_MENU_KEYS: dict[str, str] = {
+    "video_menu": "o", "video_exit": "q", "video_up": "u", "video_down": "d",
+    "video_left": "l", "video_right": "r", "video_select": "s", "video_back": "e",
+}
+# Main's MODE and THX buttons followed by up/down (P1EC, P1EB), as the remote
+# does them. They act on the format playing at the time, so THX down isn't an
+# exact undo of THX up when the format changes in between.
+MAIN_STEP_COMMANDS: dict[str, str] = {
+    "mode_up": "P1EC1", "mode_down": "P1EC0", "thx_up": "P1EB1", "thx_down": "P1EB0",
+}
 # Front-panel / OSD message lines (P{z}z): the LCD shows 20 characters.
 MESSAGE_LINE_LENGTH = 20
 

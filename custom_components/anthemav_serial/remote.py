@@ -22,9 +22,12 @@ from .client import AnthemClient
 from .const import (
     CONF_ID,
     DOMAIN,
+    FOLLOW_MAIN_KEY,
+    MAIN_STEP_COMMANDS,
     MENU_KEYS,
     MENU_ZONES,
     SELECTABLE_SOURCES,
+    VIDEO_MENU_KEYS,
     ZONE_2,
     ZONE_3,
     ZONE_MAIN,
@@ -77,7 +80,17 @@ def _resolve_command(zone: int, cmd: str) -> str | None:
       status                    — show the zone's status on the front panel
       menu / exit / up / down / left / right / select / back / digit_0..9
                                 — setup-menu navigation (Main and Zone 2)
+      mode_up / mode_down / thx_up / thx_down — MODE / THX + arrow (Main)
+      video_menu / video_exit / video_up / ... / video_select / video_back
+                                — the video processor's menu (Main)
+      follow_main               — COPY: Zone 2/3 play what Main plays
     """
+    if cmd in MAIN_STEP_COMMANDS:
+        return MAIN_STEP_COMMANDS[cmd] if zone == ZONE_MAIN else None
+    if cmd in VIDEO_MENU_KEYS:
+        return f"P1G{VIDEO_MENU_KEYS[cmd]}" if zone == ZONE_MAIN else None
+    if cmd == "follow_main":
+        return f"P{zone}S{FOLLOW_MAIN_KEY}" if zone != ZONE_MAIN else None
     if cmd == "status":
         return cmd_show_status(zone)
     if cmd in MENU_KEYS:
@@ -182,8 +195,9 @@ class AnthemRemoteEntity(AnthemEntity, RemoteEntity):
         num_repeats: int = kwargs.get(ATTR_NUM_REPEATS, 1)
         delay_secs: float = kwargs.get(ATTR_DELAY_SECS, DEFAULT_DELAY_SECS)
 
+        commands = list(command)
         sends: list[str] = []
-        for cmd in command:
+        for cmd in commands:
             device_cmd = _resolve_command(self.zone, cmd)
             if device_cmd is None:
                 # Checked for every command before any is sent.
@@ -199,3 +213,6 @@ class AnthemRemoteEntity(AnthemEntity, RemoteEntity):
             if i and delay_secs:
                 await asyncio.sleep(delay_secs)
             await self._async_send(device_cmd)
+        if "follow_main" in commands:
+            # P{z}SM isn't echoed (checked on an AVM 50v), so ask.
+            self._client.request_query(f"P{self.zone}S?")

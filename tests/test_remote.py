@@ -344,3 +344,56 @@ async def test_zone3_has_no_menu(hass, setup_integration):
     with pytest.raises(ServiceValidationError):
         await _send(hass, ZONE_3, "menu")
     mock_client.send.assert_not_called()
+
+
+# ── Remote-button equivalents: MODE/THX, video menu, COPY ─────────────────────
+
+async def test_mode_and_thx_steps(hass, setup_integration):
+    _, mock_client = setup_integration
+    mock_client.send.reset_mock()
+    await _send(hass, ZONE_MAIN, "mode_up", "mode_down", "thx_up", "thx_down")
+    assert [c.args[0] for c in mock_client.send.call_args_list] == [
+        "P1EC1", "P1EC0", "P1EB1", "P1EB0",
+    ]
+
+
+async def test_video_menu_keys(hass, setup_integration):
+    _, mock_client = setup_integration
+    mock_client.send.reset_mock()
+    await _send(
+        hass, ZONE_MAIN,
+        "video_menu", "video_down", "video_up", "video_left", "video_right",
+        "video_select", "video_back", "video_exit",
+    )
+    assert [c.args[0] for c in mock_client.send.call_args_list] == [
+        "P1Go", "P1Gd", "P1Gu", "P1Gl", "P1Gr", "P1Gs", "P1Ge", "P1Gq",
+    ]
+
+
+@pytest.mark.parametrize("command", ["mode_up", "thx_down", "video_menu"])
+async def test_main_only_buttons_are_refused_on_zone2(hass, setup_integration, command):
+    from homeassistant.exceptions import ServiceValidationError
+
+    _, mock_client = setup_integration
+    mock_client.send.reset_mock()
+    with pytest.raises(ServiceValidationError):
+        await _send(hass, ZONE_2, command)
+    mock_client.send.assert_not_called()
+
+
+@pytest.mark.parametrize("zone", [ZONE_2, ZONE_3])
+async def test_follow_main_then_asks(hass, setup_integration, zone):
+    """P{z}SM isn't echoed, so the zone asks for its source afterwards."""
+    _, mock_client = setup_integration
+    mock_client.send.reset_mock()
+    await _send(hass, zone, "follow_main")
+    assert [c.args[0] for c in mock_client.send.call_args_list] == [
+        f"P{zone}SM", f"P{zone}S?",
+    ]
+
+
+async def test_main_cannot_follow_itself(hass, setup_integration):
+    from homeassistant.exceptions import ServiceValidationError
+
+    with pytest.raises(ServiceValidationError):
+        await _send(hass, ZONE_MAIN, "follow_main")
