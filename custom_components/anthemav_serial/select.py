@@ -7,19 +7,24 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from .client import AnthemClient
+from .client import CONNECTION_ERRORS, AnthemClient
 from .const import (
+    COMPRESSION_MODES,
     CONF_ID,
+    DOMAIN,
     FP_BRIGHTNESS,
+    PARAMETER_OUT_OF_RANGE,
     REC_MAIN_KEY,
     REC_MAIN_LABEL,
     TUNER_MODES,
     ZONE_MAIN,
     ZONE_OFF_TEXT,
+    cmd_compression,
     cmd_fp_brightness,
     cmd_rec_source,
     cmd_tuner_mode,
@@ -27,7 +32,7 @@ from .const import (
     message_signal,
     source_labels,
 )
-from .device import processor_device_info, tuner_device_info
+from .device import processor_device_info, tuner_device_info, zone_device_info
 from .entity import AnthemEntity
 from .runtime import AnthemConfigEntry
 
@@ -45,6 +50,7 @@ async def async_setup_entry(
     entities: list[SelectEntity] = [
         AnthemTunerModeSelect(client, entry),
         AnthemRecordSourceSelect(client, entry),
+        AnthemCompressionSelect(client, entry),
         AnthemBrightnessSelect(client, entry),
     ]
     async_add_entities(entities)
@@ -191,6 +197,69 @@ class AnthemRecordSourceSelect(_AnthemSelectBase):
         await self._async_send(cmd_rec_source(self._by_label[option]))
         self._attr_current_option = option
         self.async_write_ha_state()
+
+
+class AnthemCompressionSelect(_AnthemSelectBase):
+    """Main's dynamic-range compression (P1C): Normal / Reduced / Night.
+
+    Queryable and echoed, but only settable while Main is decoding Dolby
+    Digital: otherwise the device refuses with "Parameter Out-of-range"
+    (checked on an AVM 50v), which fails the action with a message. Like the
+    record output, it's unavailable while Main is off, since P1C? then answers
+    "Main Off".
+    """
+
+    _available_on_reply = True
+
+    _attr_icon = "mdi:arrow-collapse-vertical"
+
+    _POWER_OFF = frozenset({"P1P0", ZONE_OFF_TEXT[ZONE_MAIN], "Unit Off"})
+    _RE = re.compile(r"^P1C([012])$")
+
+    def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
+        super().__init__(client, entry)
+        self._attr_device_info = zone_device_info(entry, ZONE_MAIN)
+        self._attr_translation_key = "compression"
+        self._attr_unique_id = f"{entry.data[CONF_ID]}_zone1_compression"
+        self._attr_options = list(COMPRESSION_MODES.values())
+        self._by_label = {v: k for k, v in COMPRESSION_MODES.items()}
+        self._attr_current_option: str | None = None
+
+    async def _request_state(self) -> None:
+        self._client.request_query("P1C?")
+
+    @callback
+    def _handle_message(self, message: str) -> None:
+        if m := self._RE.match(message):
+            option = COMPRESSION_MODES[m.group(1)]
+            if option != self._attr_current_option or not self._attr_available:
+                self._attr_current_option = option
+                self._attr_available = True
+                self.async_write_ha_state()
+        elif message in self._POWER_OFF:
+            if self._attr_available:
+                self._attr_available = False
+                self.async_write_ha_state()
+        elif message == "P1P1":
+            self._client.request_query("P1C?")
+
+    async def async_select_option(self, option: str) -> None:
+        command = cmd_compression(self._by_label[option])
+        try:
+            # The echo updates the state through _handle_message. Setting the
+            # current value can match a heartbeat P1C instead of a refusal,
+            # which leaves the state right either way.
+            reply = await self._client.query_one(
+                command, match=lambda m: m in (command, PARAMETER_OUT_OF_RANGE)
+            )
+        except CONNECTION_ERRORS as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="not_sent"
+            ) from err
+        if reply == PARAMETER_OUT_OF_RANGE:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="compression_needs_dolby_digital"
+            )
 
 
 class AnthemBrightnessSelect(_AnthemSelectBase, RestoreEntity):

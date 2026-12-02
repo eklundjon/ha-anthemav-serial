@@ -139,6 +139,7 @@
     "select": {
       "tuner_mode": { "name": "Mode" },
       "record_output": { "name": "Record output" },
+      "compression": { "name": "Compression" },
       "panel_brightness": { "name": "Front panel brightness" }
     },
     "switch": {
@@ -156,6 +157,7 @@
     "sound_mode_needs_source": { "message": "The sound mode is set per input, and the Anthem hasn't reported the active input yet" },
     "unknown_remote_command": { "message": "Unknown remote command {command}. See the README for the list" },
     "nothing_to_sync": { "message": "No Anthem is loaded to sync" },
+    "compression_needs_dolby_digital": { "message": "Compression can only be changed while Main is playing Dolby Digital" },
     "sync_failed": { "message": "Couldn't reach {names} to sync the clock" }
   },
   "issues": {

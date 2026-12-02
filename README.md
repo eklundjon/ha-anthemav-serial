@@ -111,6 +111,7 @@ The tuner is a `media_player` too. It's **on** while any zone has the tuner sele
 | Select | Device | Notes |
 |---|---|---|
 | Tuner mode | Tuner | Stereo, Hi-blend, Mono |
+| Compression | Main | Normal, Reduced, Night: dynamic-range compression for Dolby Digital. It can only be changed while Main is playing Dolby Digital; otherwise the action fails with a message |
 | Front panel brightness | Processor | Off, Low, Medium, High |
 | Record output | Processor | The record zone's source: an input, or Main. Disabled by default |
 
