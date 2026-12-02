@@ -149,6 +149,14 @@ Main, Zone 2 and Zone 3 each have a `remote` entity for remote-control cards, di
 | `bypass`, `enable` | Bypass or enable the tone controls |
 | `sleep_off`, `sleep_30`, `sleep_60`, `sleep_90` | Sleep timer, in minutes |
 | `source_<key>` | Select a source by its protocol key, e.g. `source_5` for DVD1 |
+| `status` | Show the zone's status on the front panel: model, firmware, day and time |
+| `menu`, `exit` | Open or close the setup menu (Main and Zone 2) |
+| `up`, `down`, `left`, `right`, `select`, `back` | Navigate the setup menu, like the remote's buttons (Main and Zone 2) |
+| `digit_0` … `digit_9` | Number keys, for entering values in the menu (Main and Zone 2) |
+| `mode_up`, `mode_down` | MODE then up/down: step the listening mode for the format playing (Main) |
+| `thx_up`, `thx_down` | THX then up/down (Main). Like the remote, these act on the format playing at the time, so `thx_down` isn't an exact undo if the format changed in between, and turning THX on can leave the tone controls bypassed |
+| `video_menu`, `video_exit`, `video_up`, `video_down`, `video_left`, `video_right`, `video_select`, `video_back` | The video processor's on-screen menu, the remote's long press on 7 / VID PROC (Main; AVM 50, 50v and D2 only) |
+| `follow_main` | COPY: the zone plays whatever Main plays (Zone 2 and 3) |
 
 ```yaml
 action: remote.send_command
@@ -157,6 +165,23 @@ target:
 data:
   command: volume_up
   num_repeats: 3
+```
+
+Together with the media players and the trim, tone and select entities, these cover the buttons of the AVM 50v's remote in MAIN, Z2 and Z3 mode, so a dashboard card can stand in for it. Zone 3 has no on-screen display, so it has no menu commands. Anthem warns that a key's effect depends on where the menu is and on the firmware, so treat the menu commands as button presses, not as a way to script a particular setting.
+
+### Front panel messages
+
+Main and Zone 2 each have a `notify` entity that shows a message briefly on the front panel display (and on screen, if on-screen display is enabled), then the normal display returns. It's unavailable while its zone is off, since the unit won't show messages then.
+
+The display has two lines of 20 characters. A title goes on line 1 and the message on line 2; without a title, the message's first two lines are used. Longer lines are cut to 20 characters, and characters the display can't show become `?`.
+
+```yaml
+action: notify.send_message
+target:
+  entity_id: notify.avm_50v_main_front_panel_message
+data:
+  title: Doorbell
+  message: Front door
 ```
 
 ## Options

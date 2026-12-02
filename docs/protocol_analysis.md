@@ -111,7 +111,11 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 | `SO1*` | On-screen display config (Main OSD) | No | Yes | No | Doc |
 | `SW*`, `SEQ`, `STV` | Sub room-resonance filter, center EQ, TV size | some `?` | mostly | No | Doc |
 | `P1?` | Combined status `P1S{x}V{vol}M{m}D{u}E{v}` | **Yes** | — | — | **Impl/Exp** (seen 2026-11-30 as two lines: `P1S7V-40.0M1D0`, then `E2`; zone entities ignore the bare `E2`, and the effect also arrives as `P1E…`) |
-| `P1s`, `P1z`, `P1U`, `P1G` | Show status / OSD message / menu nav / video-menu nav | — (actions) | Yes | No | Doc |
+| `P1s` | Show status: model, firmware, day and time on the front panel (and OSD) | — (action) | Yes | No | **Exp** (no RS-232 reply) |
+| `P1z{x}{text}` | Message on front-panel LCD (and OSD) line x=1,2 | — (action) | Yes | No | **Exp**: no reply; shown briefly, then the home screen returns. The LCD shows **20** characters; up to 21 are accepted, 22+ answer `Invalid Command` and show nothing. With Main off it answers `Main Off` |
+| `P1U{key}` | Setup menu, one key per command: `o` open, `q` quit, `u`/`d`/`l`/`r`, `s` select, `e` back, `0`-`9` | — (action) | Yes | No | **Exp**: `o` opens it (on "Video output"); `u`, `d`, `s`, `e` work but each answers **`Invalid Command`** anyway; `r` and `2` did nothing at the top level; `q` closes it and the unit re-sends Main's whole status (`P4S`, `P1S`, `P1E*`, `P1D`, levels), as `e` does when it leaves the menu |
+| `P1G{key}` | Video processor menu (AVM 50, D2 only): `o` open, `q` quit, `u`/`d`/`l`/`r`, `s` select, `e` back; `f` colour bar | — (action) | Yes | No | **Exp** on the AVM 50v: `o` opens its high-resolution OSD menu (front panel: "Video menu active / see OSD"), `d` moves, `q` closes; no replies, no `Invalid Command`. `f` opened a brightness slider instead of colour bars (twice, HDMI input); the bars may be on the analog component outputs only (untested) |
+| `P1EC{1\|0}` / `P1EB{1\|0}` | MODE / THX then up (1) or down (0), as on the remote | — (action) | Yes | Yes (`P1E…`) | **Exp**: the new mode is pushed (`P1Eg3`, `P1Q2.0+PLIIx Mus`). They act on the format playing at the time: THX up then down with the format changing 2.0 → 5.1 in between left THX on and changed `ET`, `E` and `EX` for the input |
 
 ---
 
@@ -247,6 +251,15 @@ Zone 3 and the processor settings are unconfirmed. A gateway in front of an MRX
 has to be set to 115200.
 
 ---
+
+## The factory remote (AVM 50v), checked 2026-12-01
+
+The remote in MAIN mode, pressed while listening on RS-232:
+
+- **Reported:** power, input changes (direct keys, NEXT/PREV, INPUT), MODE or THX followed by an arrow (`P1E…` when the change takes effect), tone bypass state, volume, mute. A THX round trip (off → THX Cinema → off) left the tone controls bypassed (`P1TE0`); `P1TE1` re-enabled them.
+- **Silent:** MODE or THX alone (they only show the menu), the video menu (hold 7 / VID PROC), 8 / DISPLAY (brightness, write-only), LAST and CH+/CH− (no effect in MAIN mode).
+- NEXT, PREV and INPUT all seek inputs, in the setup's order rather than numerically (`6` → `g` → `7` here). Repeated presses of a direct source key step through its group (DVD1 → DVD2 → …).
+- The display wakes briefly on any IR command, then returns to its brightness setting.
 
 ## Unsolicited-push summary
 
