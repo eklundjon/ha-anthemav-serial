@@ -48,9 +48,11 @@ push, because a push was never confirmed for them — so "Push: ?" below means
   past roughly 190 bytes they're mangled (one `Invalid Command`) or dropped:
   with no gate, every Main power-on lost the last six extra-attribute queries
   (`EMP` through `EN`). As the hold ends the unit sends its own status (`P1C`,
-  `P1TE`, `TH`, the `P1E*` set, `P1D`, `P1A`). Not every power-on holds: Zone 2
-  with Main already on never did, and neither did one Main power-on a few
-  seconds after Zone 2 went off. The trigger is unclear. The integration waits
+  `P1TE`, `TH`, the `P1E*` set, `P1D`, `P1A`). Commands still act during the
+  hold, only their echo waits: `P1M1` and `P1S6` sent within a second of
+  `P1P1` both took, and `P1S6` was echoed as the hold ended. Not every power-on
+  holds: Zone 2 with Main already on never did, and neither did one Main
+  power-on a few seconds after Zone 2 went off. The trigger is unclear. The integration waits
   1 s after a zone turns on, sends `P{z}Q?` and holds its queries until that's
   answered (20 s at most). (Exp 2026-12-04, AVM 50v,
   `scripts/probe_powerup.py`; Impl)
