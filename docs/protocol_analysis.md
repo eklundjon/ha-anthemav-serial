@@ -42,6 +42,18 @@ push, because a push was never confirmed for them — so "Push: ?" below means
   glued in front of a known model family and re-reads `?` at every setup. (Exp)
 - **64-byte incoming buffer** (note 10). Long/parallel queries overflow it; the
   integration staggers and batches per-zone queries. (Doc + Impl)
+- **Power-up hold.** Coming out of standby, the unit stops answering for ~13 s,
+  starting 0.1-0.3 s after `P{z}P1` (any zone: Main, Zone 2 and Zone 3 all did).
+  Queries sent meanwhile queue up and come back in one burst at the end, but
+  past roughly 190 bytes they're mangled (one `Invalid Command`) or dropped:
+  with no gate, every Main power-on lost the last six extra-attribute queries
+  (`EMP` through `EN`). As the hold ends the unit sends its own status (`P1C`,
+  `P1TE`, `TH`, the `P1E*` set, `P1D`, `P1A`). Not every power-on holds: Zone 2
+  with Main already on never did, and neither did one Main power-on a few
+  seconds after Zone 2 went off. The trigger is unclear. The integration waits
+  1 s after a zone turns on, sends `P{z}Q?` and holds its queries until that's
+  answered (20 s at most). (Exp 2026-12-04, AVM 50v,
+  `scripts/probe_powerup.py`; Impl)
 - **Zone-off text** (notes 4–7): a command/query to a powered-off path returns
   `Main Off` / `Zone2 Off` / `Zone3 Off` (Rec → `Main Off`), or `Unit Off` when
   no zone is on — *instead of* the normal reply. (Exp: `P1TE?`, `P4S?`,
@@ -150,6 +162,13 @@ push, because a push was never confirmed for them — so "Push: ?" below means
 > Also seen: after `P2P1` the processor held its replies to the `P2B?`/`P2T?`/
 > `P2L?` queries for **~13 s** (power-up), then sent them in a burst. `P2M1`
 > right after `P2P1` was accepted at once, so a zone can be powered on muted.
+> That's the power-up hold (see Global device facts); with Main already on,
+> Zone 2 powers up without one.
+>
+> Zone 3 (2026-12-04, from standby): the same ~13 s hold; `P3M1` right after
+> `P3P1` was accepted at once, `P3Q?` → `P3QStereo`, `P3TE?` → `P3TE0`. Neither
+> zone has anything wired to its outputs on this bench, so these are protocol
+> checks only.
 
 ---
 

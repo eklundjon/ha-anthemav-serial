@@ -214,6 +214,9 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
         self._extra_attr_query_active = True
         try:
             await asyncio.sleep(self.zone * EXTRA_ATTR_ZONE_STAGGER)
+            # Sent straight to the unit, not through the paced queue, so wait
+            # out a power-up hold here too: queries sent during one get lost.
+            await self._client.wait_ready()
             if self._attr_state != MediaPlayerState.ON:
                 _LOGGER.debug("Zone %s is off — skipping extra attr queries", self.zone)
                 return

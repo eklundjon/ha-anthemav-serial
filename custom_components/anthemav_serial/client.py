@@ -1,12 +1,15 @@
 import asyncio
 import contextlib
 import logging
+import re
 import time
 from collections import deque
 from collections.abc import Callable
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import serialx
+
+from .const import ZONE_OFF_TEXT
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -24,6 +27,15 @@ CONNECTION_ERRORS = (OSError, TimeoutError, serialx.SerialException)
 # bytes (protocol note 10: "allow time for processing"), so a burst of per-entity
 # re-queries on startup / power-on is spaced out rather than fired all at once.
 QUERY_INTERVAL = 0.1
+# Coming out of standby, the unit holds its replies for ~13 s, starting 0.1 to
+# 0.3 s after P{z}P1 (seen on an AVM 50v; not every power-on holds). Queries
+# sent meanwhile pile up in its buffer, and past ~190 bytes they are mangled
+# ("Invalid Command") or dropped. So when a zone that was off turns on, queries
+# wait POWER_UP_SETTLE for any hold to begin, then until the unit answers one
+# probe query, or POWER_UP_TIMEOUT at most.
+POWER_UP_SETTLE = 1.0
+POWER_UP_TIMEOUT = 20.0
+_ZONE_POWER = re.compile(r"P([123])P([01])")
 # Protocol traffic kept for diagnostics: the first lines after start() (every
 # startup query and its reply, i.e. how this model answers) and a rolling window
 # of the most recent ones after that.
@@ -77,6 +89,13 @@ class AnthemClient:
         # What's in the queue, so a query several entities ask for (e.g. TH?
         # from the tuner and its mode select) waits there only once.
         self._queued: set[str] = set()
+        # Zone power as last reported (True on, False off, absent unknown), to
+        # spot a zone turning on; and the gate queries wait on while the unit
+        # powers up (set = open).
+        self._zone_power: dict[int, bool] = {}
+        self._ready = asyncio.Event()
+        self._ready.set()
+        self._power_up_task: asyncio.Task | None = None
         self._running = False
         # Set by stop(): send() then refuses to reopen the connection, so a task
         # that fires after teardown can't leave a transport behind.
@@ -141,7 +160,7 @@ class AnthemClient:
         self._running = False
         self._stopped = True
         self._clear_queries()
-        for task in (self._listen_task, self._query_task):
+        for task in (self._listen_task, self._query_task, self._power_up_task):
             if task:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -234,10 +253,68 @@ class AnthemClient:
             self._query_queue.task_done()
         self._queued.clear()
 
+    async def wait_ready(self) -> None:
+        """Wait out a power-up hold, if one is under way (see POWER_UP_SETTLE)."""
+        await self._ready.wait()
+
+    def _track_power(self, message: str) -> None:
+        """Note zone power from a received line; start the power-up gate when a
+        zone known to be off turns on.
+
+        Runs before entities see the line, so the queries they queue in reply
+        to the power-on already wait at the gate.
+        """
+        if m := _ZONE_POWER.fullmatch(message):
+            zone = int(m.group(1))
+            on = m.group(2) == "1"
+            if on and self._zone_power.get(zone) is False:
+                self._start_power_up(zone)
+            self._zone_power[zone] = on
+        elif message == "Unit Off":
+            self._zone_power = dict.fromkeys(ZONE_OFF_TEXT, False)
+        else:
+            for zone, text in ZONE_OFF_TEXT.items():
+                if message == text:
+                    self._zone_power[zone] = False
+
+    def _start_power_up(self, zone: int) -> None:
+        if self._power_up_task is not None and not self._power_up_task.done():
+            return
+        self._ready.clear()
+        self._power_up_task = asyncio.get_running_loop().create_task(self._await_power_up(zone))
+
+    async def _await_power_up(self, zone: int) -> None:
+        """Hold queries until the unit answers again after a zone power-on."""
+        try:
+            await asyncio.sleep(POWER_UP_SETTLE)
+            # P{z}Q? (processing-mode text): an answer no entity re-queries on,
+            # unlike P{z}P1, which every entity takes as a power-on.
+            answers = (f"P{zone}Q", ZONE_OFF_TEXT[zone], "Unit Off")
+            start = time.monotonic()
+            reply = await self.query_one(
+                f"P{zone}Q?",
+                match=lambda msg: msg.startswith(answers),
+                timeout=POWER_UP_TIMEOUT,
+            )
+            if reply is None:
+                _LOGGER.debug(
+                    "Zone %s power-up: no answer in %ss; resuming queries", zone, POWER_UP_TIMEOUT
+                )
+            else:
+                _LOGGER.debug(
+                    "Zone %s power-up: unit answered after %.1f s", zone, time.monotonic() - start
+                )
+        except CONNECTION_ERRORS as err:
+            _LOGGER.debug("Zone %s power-up probe failed: %s", zone, err)
+        finally:
+            self._ready.set()
+
     async def _drain_queries(self) -> None:
-        """Send queued state queries one at a time, paced for the device buffer."""
+        """Send queued state queries one at a time, paced for the device buffer,
+        holding them while the unit powers up."""
         while True:
             command = await self._query_queue.get()
+            await self._ready.wait()
             self._queued.discard(command)
             try:
                 await self.send(command)
@@ -309,6 +386,7 @@ class AnthemClient:
                     for matcher, fut in list(self._pending_queries):
                         if not fut.done() and matcher(message):
                             fut.set_result(message)
+                    self._track_power(message)
                     self._on_message(message)
             except asyncio.CancelledError:
                 # Propagate so the supervisor task actually dies when cancelled

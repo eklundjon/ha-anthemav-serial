@@ -537,3 +537,95 @@ async def test_send_after_stop_does_not_reopen_the_connection():
         with pytest.raises(ConnectionError):
             await client.send("P1P?")
     assert opens.call_count == 1  # only start() connected
+
+
+# ── power-up hold ────────────────────────────────────────────────────────────────
+
+async def _listening_client(monkeypatch, *, timeout: float = 5.0):
+    """A client reading lines fed through the returned queue, with its pump running."""
+    import custom_components.anthemav_serial.client as client_mod
+
+    monkeypatch.setattr(client_mod, "QUERY_INTERVAL", 0)
+    monkeypatch.setattr(client_mod, "POWER_UP_SETTLE", 0)
+    monkeypatch.setattr(client_mod, "POWER_UP_TIMEOUT", timeout)
+    lines: asyncio.Queue[bytes] = asyncio.Queue()
+    reader, writer = _make_stream()
+    reader.readline = lines.get
+    client = await _connected_client(reader, writer)
+    client._running = True
+    tasks = [asyncio.create_task(client._listen()), asyncio.create_task(client._drain_queries())]
+    return client, writer, lines, tasks
+
+
+def _written(writer) -> list[str]:
+    return [c.args[0].decode().strip() for c in writer.write.call_args_list]
+
+
+async def _settle() -> None:
+    for _ in range(20):
+        await asyncio.sleep(0)
+
+
+async def _shutdown(client, tasks) -> None:
+    client._running = False
+    for task in [*tasks, client._power_up_task]:
+        if task:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+
+async def test_power_on_holds_queries_until_the_unit_answers(monkeypatch):
+    """Coming out of standby the unit holds its replies ~13 s, and queries sent
+    meanwhile get mangled or dropped: a zone turning on holds the queue until
+    the unit answers a P{z}Q? probe."""
+    client, writer, lines, tasks = await _listening_client(monkeypatch)
+    lines.put_nowait(b"P1P0\n")
+    lines.put_nowait(b"P1P1\n")
+    await _settle()
+    client.request_query("P1?")
+    await _settle()
+    assert _written(writer) == ["P1Q?"]
+
+    lines.put_nowait(b"P1Q\n")
+    await client._query_queue.join()
+    assert _written(writer) == ["P1Q?", "P1?"]
+    await _shutdown(client, tasks)
+
+
+async def test_power_on_after_unit_off_holds_queries(monkeypatch):
+    client, writer, lines, tasks = await _listening_client(monkeypatch)
+    lines.put_nowait(b"Unit Off\n")
+    lines.put_nowait(b"P2P1\n")
+    await _settle()
+    client.request_query("P2?")
+    await _settle()
+    assert _written(writer) == ["P2Q?"]
+
+    lines.put_nowait(b"P2QStereo\n")
+    await client._query_queue.join()
+    assert _written(writer) == ["P2Q?", "P2?"]
+    await _shutdown(client, tasks)
+
+
+async def test_zone_already_on_at_startup_does_not_hold(monkeypatch):
+    """A P1P1 answering the startup P1P? isn't a power-on: no probe, no wait."""
+    client, writer, lines, tasks = await _listening_client(monkeypatch)
+    lines.put_nowait(b"P1P1\n")
+    await _settle()
+    client.request_query("P1?")
+    await client._query_queue.join()
+    assert _written(writer) == ["P1?"]
+    await client.wait_ready()  # open
+    await _shutdown(client, tasks)
+
+
+async def test_power_up_hold_gives_up_after_the_timeout(monkeypatch):
+    client, writer, lines, tasks = await _listening_client(monkeypatch, timeout=0.05)
+    lines.put_nowait(b"P1P0\n")
+    lines.put_nowait(b"P1P1\n")
+    await _settle()
+    client.request_query("P1?")
+    await asyncio.wait_for(client._query_queue.join(), 1)
+    assert _written(writer) == ["P1Q?", "P1?"]
+    await _shutdown(client, tasks)
