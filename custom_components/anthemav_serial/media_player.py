@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from homeassistant.components.media_player import (
+    MediaPlayerDeviceClass,
     MediaPlayerEntity,
     MediaPlayerEntityFeature,
     MediaPlayerState,
@@ -78,6 +79,7 @@ async def async_setup_entry(
 
 
 class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
+    _attr_device_class = MediaPlayerDeviceClass.RECEIVER
     _attr_supported_features = (
         MediaPlayerEntityFeature.TURN_ON
         | MediaPlayerEntityFeature.TURN_OFF

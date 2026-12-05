@@ -57,6 +57,12 @@ async def test_four_entities_created(hass, setup_integration):
     assert f"{prefix}_tuner" in uids
 
 
+async def test_zones_are_receivers_the_tuner_has_no_class(hass, setup_integration):
+    for zone in (ZONE_MAIN, ZONE_2, ZONE_3):
+        assert hass.states.get(zone_entity_id(hass, zone)).attributes["device_class"] == "receiver"
+    assert "device_class" not in hass.states.get(tuner_entity_id(hass)).attributes
+
+
 async def test_zone_supports_volume_step(hass, setup_integration):
     """VOLUME_STEP must be advertised so the media card shows volume buttons."""
     on_message = setup_integration[1]._on_message

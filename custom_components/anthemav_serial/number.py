@@ -66,8 +66,6 @@ PARALLEL_UPDATES = 0
 # Combined headphone status (HSuVvMw) — carries the volume too.
 _RE_COMBINED = re.compile(r"^HS[0-9c-j]V([+-]\d+\.\d+)M[01]$")
 
-_SPEAKER = "mdi:speaker"
-_TUNE = "mdi:tune-vertical"
 
 
 class _Trim(NamedTuple):
@@ -77,7 +75,6 @@ class _Trim(NamedTuple):
     native_max: float
     step: float
     enabled_default: bool = True
-    icon: str = _TUNE
 
 
 # (native_min, native_max, step) range tuples.
@@ -97,12 +94,12 @@ _MAIN_TRIMS: list[_Trim] = [
     _Trim("bass", "P1BM", *_TONE),
     _Trim("treble", "P1TM", *_TONE),
     _Trim("balance", "P1LM", *_BAL),
-    _Trim("level_front", "P1VF", *_LEVEL, icon=_SPEAKER),
-    _Trim("level_center", "P1VC", *_LEVEL, icon=_SPEAKER),
-    _Trim("level_surround", "P1VR", *_LEVEL, icon=_SPEAKER),
-    _Trim("level_back", "P1VB", *_LEVEL, icon=_SPEAKER),
-    _Trim("level_sub", "P1VS", *_SUB, icon=_SPEAKER),
-    _Trim("level_lfe", "P1VL", *_LFE, icon=_SPEAKER),
+    _Trim("level_front", "P1VF", *_LEVEL),
+    _Trim("level_center", "P1VC", *_LEVEL),
+    _Trim("level_surround", "P1VR", *_LEVEL),
+    _Trim("level_back", "P1VB", *_LEVEL),
+    _Trim("level_sub", "P1VS", *_SUB),
+    _Trim("level_lfe", "P1VL", *_LFE),
     _Trim("bass_front", "P1BF", *_TONE, **_OFF),
     _Trim("bass_center", "P1BC", *_TONE, **_OFF),
     _Trim("bass_surround", "P1BR", *_TONE, **_OFF),
@@ -141,20 +138,20 @@ async def async_setup_entry(
     async_add_entities(
         [
             AnthemHeadphoneNumber(
-                client, entry, "volume", "hp_volume", "V",
+                client, entry, "hp_volume", "hp_volume", "V",
                 HP_VOLUME_MIN, HP_VOLUME_MAX, HP_VOLUME_STEP, cmd_hp_volume,
                 category=None, combined=True,
             ),
             AnthemHeadphoneNumber(
-                client, entry, "bass", "hp_bass", "B",
+                client, entry, "hp_bass", "hp_bass", "B",
                 HP_TONE_MIN, HP_TONE_MAX, HP_TONE_STEP, cmd_hp_bass,
             ),
             AnthemHeadphoneNumber(
-                client, entry, "treble", "hp_treble", "T",
+                client, entry, "hp_treble", "hp_treble", "T",
                 HP_TONE_MIN, HP_TONE_MAX, HP_TONE_STEP, cmd_hp_treble,
             ),
             AnthemHeadphoneNumber(
-                client, entry, "balance", "hp_balance", "L",
+                client, entry, "hp_balance", "hp_balance", "L",
                 HP_BALANCE_MIN, HP_BALANCE_MAX, HP_BALANCE_STEP, cmd_hp_balance,
             ),
             *(
@@ -162,7 +159,7 @@ async def async_setup_entry(
                     client, entry, zone, translation_key=t.uid,
                     uid_suffix=f"zone{zone}_{t.uid}", prefix=t.prefix,
                     native_min=t.native_min, native_max=t.native_max, step=t.step,
-                    enabled_default=t.enabled_default, icon=t.icon,
+                    enabled_default=t.enabled_default,
                 )
                 for zone, specs in _TRIMS.items()
                 for t in specs
@@ -182,7 +179,6 @@ class AnthemHeadphoneNumber(AnthemEntity, NumberEntity):
 
     _attr_native_unit_of_measurement = "dB"
     _attr_mode = NumberMode.SLIDER
-    _attr_icon = "mdi:headphones"
 
     def __init__(
         self,
@@ -282,14 +278,12 @@ class AnthemZoneTrimNumber(AnthemEntity, NumberEntity):
         native_max: float,
         step: float,
         enabled_default: bool = True,
-        icon: str = _TUNE,
     ) -> None:
         self._client = client
         self._entry_id = entry.entry_id
         self._prefix = prefix
         self._step = step
         self._attr_translation_key = translation_key
-        self._attr_icon = icon
         self._attr_entity_registry_enabled_default = enabled_default
         self._attr_unique_id = f"{entry.data[CONF_ID]}_{uid_suffix}"
         self._attr_native_min_value = native_min

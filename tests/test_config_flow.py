@@ -173,6 +173,118 @@ async def test_reconfigure_esphome_keeps_the_encryption_key(hass):
     assert fields["encryption_key"].description["suggested_value"] == "AbC+="
 
 
+async def test_esphome_step_rejects_a_bad_host(hass):
+    result = await _add_via(
+        hass, "esphome", {"host": "proxy.local:6053", "port": 6053}, _probe_client()
+    )
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"host": "invalid_host"}
+
+
+async def test_esphome_step_says_when_the_key_is_refused(hass):
+    from tests.conftest import esphome_key_error
+
+    result = await _add_via(
+        hass,
+        "esphome",
+        {"host": "proxy.local", "port": 6053, "encryption_key": "wrong"},
+        _probe_client(start_error=esphome_key_error()),
+    )
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_key"}
+
+
+def _esphome_entry(hass):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=MOCK_MODEL,
+        data={**ENTRY_DATA, "url": "esphome://proxy.local:6053?key=old"},
+        unique_id=MOCK_ID,
+        version=2,
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def test_reauth_takes_a_new_key(hass):
+    entry = _esphome_entry(hass)
+    result = await entry.start_reauth_flow(hass)
+    assert result["step_id"] == "reauth_confirm"
+    assert result["description_placeholders"]["host"] == "proxy.local"
+    with (
+        _patch_client(_probe_client()),
+        patch(
+            "custom_components.anthemav_serial.async_setup_entry",
+            AsyncMock(return_value=True),
+        ) as setup,
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"encryption_key": " New+Key= "}
+        )
+        await hass.async_block_till_done()
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert entry.data["url"] == "esphome://proxy.local:6053?key=New%2BKey%3D"
+    assert entry.data["id"] == MOCK_ID
+    setup.assert_awaited()  # reloaded with the new key
+
+
+async def test_reauth_with_an_empty_key_drops_it(hass):
+    entry = _esphome_entry(hass)
+    result = await entry.start_reauth_flow(hass)
+    with (
+        _patch_client(_probe_client()),
+        patch(
+            "custom_components.anthemav_serial.async_setup_entry",
+            AsyncMock(return_value=True),
+        ),
+    ):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+        await hass.async_block_till_done()
+    assert result["reason"] == "reauth_successful"
+    assert entry.data["url"] == "esphome://proxy.local:6053"
+
+
+async def test_reauth_shows_the_form_again_when_the_key_is_refused(hass):
+    from tests.conftest import esphome_key_error
+
+    entry = _esphome_entry(hass)
+    result = await entry.start_reauth_flow(hass)
+    with _patch_client(_probe_client(start_error=esphome_key_error())):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"encryption_key": "still-wrong"}
+        )
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "reauth_confirm"
+    assert result["errors"] == {"base": "invalid_key"}
+    assert entry.data["url"] == "esphome://proxy.local:6053?key=old"
+
+
+async def test_reauth_of_a_loaded_entry_restores_it_when_the_key_is_refused(
+    hass, mock_client
+):
+    """Reauth started by a reconnect: the entry is loaded, so the flow lets go
+    of the connection to probe, and sets the entry up again if that fails."""
+    from homeassistant.config_entries import ConfigEntryState
+
+    from tests.conftest import esphome_key_error
+
+    entry = _esphome_entry(hass)
+    with patch("custom_components.anthemav_serial.AnthemClient", return_value=mock_client):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert entry.state is ConfigEntryState.LOADED
+        result = await entry.start_reauth_flow(hass)
+        with _patch_client(_probe_client(start_error=esphome_key_error())):
+            result = await hass.config_entries.flow.async_configure(
+                result["flow_id"], {"encryption_key": "still-wrong"}
+            )
+            await hass.async_block_till_done()
+    assert result["errors"] == {"base": "invalid_key"}
+    assert entry.state is ConfigEntryState.LOADED
+    assert mock_client.stop.await_count == 1  # released for the probe
+
+
 async def test_socket_step_creates_entry(hass):
     result = await _add_via(hass, "socket", {"host": MOCK_HOST, "port": MOCK_PORT}, _probe_client())
     assert result["type"] == FlowResultType.CREATE_ENTRY

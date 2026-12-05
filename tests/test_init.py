@@ -298,6 +298,7 @@ async def test_setup_stops_the_client_when_it_fails_after_connecting(
         await hass.async_block_till_done()
 
     assert config_entry.state is ConfigEntryState.SETUP_RETRY
+    assert config_entry.reason.startswith("Lost the connection to")
     mock_client.stop.assert_awaited()
 
 
@@ -323,5 +324,29 @@ async def test_retry_message_hides_the_esphome_key(hass):
         await hass.async_block_till_done()
 
     assert entry.state is ConfigEntryState.SETUP_RETRY
-    assert "proxy.local" in entry.reason
+    assert entry.reason.startswith("Couldn't connect to esphome://proxy.local:6053")
     assert "SeCrEtKeY" not in entry.reason
+
+
+async def test_a_rejected_esphome_key_starts_reauth(hass):
+    from homeassistant.config_entries import SOURCE_REAUTH
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from tests.conftest import ENTRY_DATA, MOCK_ID, esphome_key_error
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="AVM 50v",
+        data={**ENTRY_DATA, "url": "esphome://proxy.local:6053?key=OlDkEy%3D"},
+        unique_id=MOCK_ID,
+        version=2,
+    )
+    entry.add_to_hass(hass)
+    with patch("serialx.open_serial_connection", AsyncMock(side_effect=esphome_key_error())):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert "OlDkEy" not in entry.reason
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert [f["context"]["source"] for f in flows] == [SOURCE_REAUTH]

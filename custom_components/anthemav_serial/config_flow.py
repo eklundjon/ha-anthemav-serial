@@ -4,6 +4,7 @@ import importlib
 import ipaddress
 import logging
 import urllib.parse
+from collections.abc import Mapping
 from typing import Any
 from uuid import uuid4
 
@@ -20,7 +21,7 @@ from homeassistant.const import CONF_DEVICE, CONF_HOST, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .client import CONNECTION_ERRORS, AnthemClient, redact_url
+from .client import CONNECTION_ERRORS, AnthemClient, is_key_error, redact_url
 from .const import (
     CONF_BAUDRATE,
     CONF_ENCRYPTION_KEY,
@@ -68,6 +69,25 @@ async def _probe(url: str, baudrate: int) -> tuple[str, str] | None:
     # A Gen1 unit answers "?" in standby too, so silence means nothing is
     # listening: wrong port, wrong baud rate, or no Anthem behind the gateway.
     return parse_identity(identity) if identity else None
+
+
+async def _async_try_probe(
+    url: str, baudrate: int, errors: dict[str, str]
+) -> tuple[str, str] | None:
+    """Probe `url`; return (model, sw_version), or None with errors["base"] set."""
+    try:
+        identity = await _probe(url, baudrate)
+    except CONNECTION_ERRORS as err:
+        _LOGGER.debug("Probe of %s failed: %s: %s", redact_url(url), type(err).__name__, err)
+        errors["base"] = "invalid_key" if is_key_error(err) else "cannot_connect"
+        return None
+    except Exception:
+        _LOGGER.exception("Unexpected error probing %s", redact_url(url))
+        errors["base"] = "unknown"
+        return None
+    if identity is None:
+        errors["base"] = "no_response"
+    return identity
 
 
 def _vol_selector(floor: float) -> selector.NumberSelector:
@@ -291,6 +311,38 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="reconfigure", menu_options=await self._async_menu_options()
         )
 
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
+        """The ESPHome device refused the encryption key, the one credential."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        entry = self._get_reauth_entry()
+        _, host, port, _ = _parse_url(entry.data[CONF_URL])
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            url = f"esphome://{host}:{port}"
+            if key := user_input.get(CONF_ENCRYPTION_KEY, "").strip():
+                url += "?" + urllib.parse.urlencode({"key": key})
+            released = await self._async_release_own_connection(url, entry)
+            if await _async_try_probe(url, DEFAULT_BAUDRATE, errors) is not None:
+                return self.async_update_reload_and_abort(entry, data_updates={CONF_URL: url})
+            if released is not None:
+                await self.hass.config_entries.async_setup(released.entry_id)
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(CONF_ENCRYPTION_KEY): selector.TextSelector(
+                        selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+                    )
+                }
+            ),
+            description_placeholders={"host": host},
+            errors=errors,
+        )
+
     async def _async_menu_options(self) -> list[str]:
         options = list(_MENU_OPTIONS)
         if not await _async_esphome_supported(self.hass):
@@ -408,32 +460,20 @@ class AnthemSerialConfigFlow(ConfigFlow, domain=DOMAIN):
         # Reconfiguring onto the connection the entry already holds (a new
         # ESPHome key or baud rate, say): a single-client gateway or a serial
         # port would refuse the probe, so let go of it first.
-        released = await self._async_release_own_connection(url)
-        try:
-            identity = await _probe(url, baudrate)
-        except CONNECTION_ERRORS as err:
-            _LOGGER.debug(
-                "Probe of %s failed: %s: %s", redact_url(url), type(err).__name__, err
-            )
-            errors["base"] = "cannot_connect"
-        except Exception:
-            _LOGGER.exception("Unexpected error probing %s", redact_url(url))
-            errors["base"] = "unknown"
-        else:
-            if identity is None:
-                errors["base"] = "no_response"
-            else:
-                model, sw_version = identity
-                return await self._async_finish(url, baudrate, model, sw_version)
+        released = await self._async_release_own_connection(url, self._reconfigure_entry())
+        if (identity := await _async_try_probe(url, baudrate, errors)) is not None:
+            model, sw_version = identity
+            return await self._async_finish(url, baudrate, model, sw_version)
         if released is not None:
             # Back on the old settings until the user gets the new ones right.
             await self.hass.config_entries.async_setup(released.entry_id)
         return None
 
-    async def _async_release_own_connection(self, url: str) -> ConfigEntry | None:
-        """Unload the entry being reconfigured if `url` reaches the connection
-        it holds. Returns the entry if it was unloaded."""
-        entry = self._reconfigure_entry()
+    async def _async_release_own_connection(
+        self, url: str, entry: ConfigEntry | None
+    ) -> ConfigEntry | None:
+        """Unload `entry` (the one being reconfigured or reauthenticated) if
+        `url` reaches the connection it holds. Returns it if it was unloaded."""
         if (
             entry is None
             or entry.state is not ConfigEntryState.LOADED

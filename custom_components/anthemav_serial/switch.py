@@ -132,7 +132,6 @@ class AnthemToneDefeatSwitch(_AnthemSwitchBase):
 
     _available_on_reply = True
 
-    _attr_icon = "mdi:tune-vertical"
 
     def __init__(self, client: AnthemClient, zone: int, entry: ConfigEntry) -> None:
         super().__init__(client, entry)
@@ -184,7 +183,6 @@ class AnthemPanelLockSwitch(_AnthemSwitchBase, RestoreEntity):
     The last state is restored across restarts; a power-off still forces it off.
     """
 
-    _attr_icon = "mdi:lock"
     _attr_entity_registry_enabled_default = False  # rarely used
 
     # Front-panel lock resets to off whenever the unit/main powers off.
@@ -224,7 +222,6 @@ class AnthemAutoTimersSwitch(_AnthemSwitchBase):
 
     _available_on_reply = True
 
-    _attr_icon = "mdi:timer-cog-outline"
     _attr_entity_registry_enabled_default = False  # rarely used
 
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
@@ -264,7 +261,6 @@ class AnthemHeadphoneMuteSwitch(_AnthemSwitchBase):
 
     _available_on_reply = True
 
-    _attr_icon = "mdi:headphones-off"
     _attr_entity_category = None  # a primary control, not config
 
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
@@ -306,7 +302,6 @@ class AnthemTriggerSwitch(_AnthemSwitchBase, RestoreEntity):
     state is restored across restarts (HA is the source of truth).
     """
 
-    _attr_icon = "mdi:flash"
     _attr_assumed_state = True  # no device feedback for trigger state
     _attr_entity_category = None  # a real control (drives external gear), not config
 

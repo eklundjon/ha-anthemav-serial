@@ -46,6 +46,14 @@
           "encryption_key": "The device's API encryption key, from its YAML (api: encryption: key:). Leave it empty if the device doesn't use encryption."
         }
       },
+      "reauth_confirm": {
+        "title": "ESPHome encryption key",
+        "description": "The ESPHome device at {host} refused the encryption key. Enter its current key.",
+        "data": { "encryption_key": "Encryption key" },
+        "data_description": {
+          "encryption_key": "The device's API encryption key, from its YAML (api: encryption: key:). Leave it empty if the device doesn't use encryption."
+        }
+      },
       "serial": {
         "title": "Local serial device",
         "data": { "device": "Device path", "baudrate": "Baud rate" },
@@ -61,11 +69,13 @@
       "already_configured": "Another Anthem entry already uses this connection",
       "invalid_host": "Enter a hostname or IP address, without a port or path",
       "invalid_device": "Enter the serial device's path",
+      "invalid_key": "The ESPHome device refused the encryption key. Check it against the device's YAML, or leave it empty if the device doesn't use encryption",
       "no_response": "Connected, but no Anthem answered. Check that it's plugged in, and the port's serial settings (9600 baud, 8N1 for AVM and Statement models)"
     },
     "abort": {
       "already_configured": "An Anthem entry already uses this connection",
-      "reconfigure_successful": "Connection updated successfully"
+      "reconfigure_successful": "Connection updated successfully",
+      "reauth_successful": "Encryption key updated"
     }
   },
   "options": {
@@ -117,7 +127,10 @@
       "message": { "name": "Front panel message" }
     },
     "number": {
-      "volume": { "name": "Volume" },
+      "hp_volume": { "name": "Volume" },
+      "hp_bass": { "name": "Bass" },
+      "hp_treble": { "name": "Treble" },
+      "hp_balance": { "name": "Balance" },
       "bass": { "name": "Bass" },
       "treble": { "name": "Treble" },
       "balance": { "name": "Balance" },
@@ -163,7 +176,10 @@
     "empty_message": { "message": "The message is empty: give it some printable text" },
     "unknown_station": { "message": "{station} isn't a tuner station. Use FM 87.5-107.9 or AM 530-1710, e.g. FM 101.1 or AM 1010" },
     "compression_needs_dolby_digital": { "message": "Compression can only be changed while Main is playing Dolby Digital" },
-    "sync_failed": { "message": "Couldn't reach {names} to sync the clock" }
+    "sync_failed": { "message": "Couldn't reach {names} to sync the clock" },
+    "setup_cannot_connect": { "message": "Couldn't connect to {url}: {error}" },
+    "setup_connection_lost": { "message": "Lost the connection to {url} during setup: {error}" },
+    "setup_key_rejected": { "message": "The ESPHome device at {url} refused the encryption key" }
   },
   "issues": {
     "foreign_entry": {

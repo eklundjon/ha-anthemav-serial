@@ -5,6 +5,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
     ConfigEntryNotReady,
     HomeAssistantError,
     ServiceValidationError,
@@ -14,7 +15,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
-from .client import CONNECTION_ERRORS, AnthemClient, redact_url
+from .client import CONNECTION_ERRORS, AnthemClient, is_key_error, redact_url
 from .const import (
     CONF_BAUDRATE,
     CONF_ID,
@@ -145,15 +146,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: AnthemConfigEntry) -> bo
     # subscribes to message_signal and self-filters.
     router = MessageRouter(hass, client, entry.entry_id)
     client.set_handlers(router.dispatch, router.connection_lost, router.connection_restored)
+    client.on_key_rejected = lambda: entry.async_start_reauth(hass)
     try:
         await client.start()
     except CONNECTION_ERRORS as err:
+        if is_key_error(err):
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN,
+                translation_key="setup_key_rejected",
+                translation_placeholders={"url": client.display_url},
+            ) from err
         # A transient connect failure (e.g. the gateway briefly unreachable,
         # "No route to host", or a connect timeout) should not permanently fail
         # the entry. Raise ConfigEntryNotReady so HA retries with backoff
         # instead of leaving the entry dead and its options flow stranded.
         raise ConfigEntryNotReady(
-            f"Could not connect to {client.display_url}: {err}"
+            translation_domain=DOMAIN,
+            translation_key="setup_cannot_connect",
+            translation_placeholders={"url": client.display_url, "error": str(err)},
         ) from err
     try:
         await _async_finish_setup(hass, entry, client)
@@ -163,7 +173,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: AnthemConfigEntry) -> bo
         await client.stop()
         if isinstance(err, CONNECTION_ERRORS):
             raise ConfigEntryNotReady(
-                f"Lost connection to {client.display_url} during setup: {err}"
+                translation_domain=DOMAIN,
+                translation_key="setup_connection_lost",
+                translation_placeholders={"url": client.display_url, "error": str(err)},
             ) from err
         raise
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))

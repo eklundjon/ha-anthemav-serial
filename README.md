@@ -76,6 +76,8 @@ Only a local serial device asks for the baud rate. For the network choices, set 
 
 To move to a different gateway or connection type later, use **Reconfigure** on the integration's entry. The device, its entities and their history stay, because the device's identity is an internal id rather than the connection address. Entries from 0.4.0 and earlier, which stored a host and port, convert to a `socket://` connection on their own.
 
+If an ESPHome device's encryption key changes, Home Assistant asks for the new one: Settings → Devices & services shows the entry as needing attention, and entering the key there is all it takes.
+
 ## Entities
 
 Entities hang off sub-devices of one processor device: **Main**, **Zone 2**, **Zone 3**, **Tuner** and **Headphone**. An unused zone or feature can be disabled as a whole from its device page.
@@ -188,6 +190,16 @@ data:
   message: Front door
 ```
 
+## How state updates
+
+Nothing polls. The processor pushes power, source, volume and mute as they change, whether from Home Assistant, the front panel or the remote.
+
+Everything else (trims, tone defeat, compression, the decoder attributes, the tuner station) is queried when the integration starts, when it reconnects, and when a zone turns on. A setting changed on the unit itself, in its setup menu say, may not show until one of those.
+
+- Coming out of standby, the processor doesn't answer for about 13 seconds, so a zone that's just been turned on fills in its source, volume and the rest after that. Commands sent meanwhile still take effect (turning on, muting and picking a source in one go works); Home Assistant just shows the result once the processor answers again.
+- Front panel brightness, panel lock and the triggers can't be queried at all. Home Assistant restores their last value after a restart instead (see [Known limitations](#known-limitations)).
+- If the connection drops, every entity goes unavailable. The integration reconnects on its own, retrying after 5 seconds and backing off to once a minute, then queries everything again.
+
 ## Options
 
 The integration's **Configure** dialog has:
@@ -213,6 +225,73 @@ automation:
       - action: anthemav_serial.sync_time
 ```
 
+## Examples
+
+Show who's at the door, but only while Main is on (the front panel won't show messages otherwise):
+
+```yaml
+automation:
+  - alias: "Doorbell on the Anthem"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.doorbell
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: media_player.avm_50v_main
+        state: "on"
+    actions:
+      - action: notify.send_message
+        target:
+          entity_id: notify.avm_50v_main_front_panel_message
+        data:
+          title: Doorbell
+          message: Front door
+```
+
+Turn Main on to the TV's input when the TV turns on. The source is the input's name, including any rename from [Options](#options):
+
+```yaml
+automation:
+  - alias: "TV on, Anthem on"
+    triggers:
+      - trigger: state
+        entity_id: media_player.living_room_tv
+        from: "off"
+    actions:
+      - action: media_player.turn_on
+        target:
+          entity_id: media_player.avm_50v_main
+      - action: media_player.select_source
+        target:
+          entity_id: media_player.avm_50v_main
+        data:
+          source: TV1
+```
+
+Night compression after 10 pm. Compression only changes while Main is playing Dolby Digital, so the condition checks the `decoder` attribute first:
+
+```yaml
+automation:
+  - alias: "Late-night compression"
+    triggers:
+      - trigger: time
+        at: "22:00:00"
+    conditions:
+      - condition: state
+        entity_id: media_player.avm_50v_main
+        attribute: decoder
+        state: Dolby Digital
+    actions:
+      - action: select.select_option
+        target:
+          entity_id: select.avm_50v_main_compression
+        data:
+          option: Night
+```
+
+For a whole-house party, `follow_main` on Zone 2's remote makes it play whatever Main plays.
+
 ## Troubleshooting
 
 - **Diagnostics:** Settings → Devices & services → Anthem A/V Gen1 Serial, then ⋮ on the entry → **Download diagnostics**. It holds the identity reply, the raw protocol traffic since connecting, and entity states, without the gateway address or ESPHome key.
@@ -232,6 +311,14 @@ automation:
 - Zone 2 and 3 volume moves in 1.25 dB steps; Main moves in 0.5 dB.
 - Front panel brightness, panel lock and triggers can't be queried. Home Assistant restores their last value after a restart instead of reading it back.
 - Gen1 reports no serial number, so the same unit added through two different connections (two gateways, say) isn't detected and creates two entries. Adding a connection another entry already uses is refused.
+
+## Removing it
+
+1. If the trigger control [option](#options) is on, turn it off first. That hands the triggers back to the processor; deleting the entry with it on leaves them under RS-232 control, cut off from their on/off conditions.
+2. Settings → Devices & services → Anthem A/V Gen1 Serial, then ⋮ on the entry → **Delete**. That removes its devices and entities.
+3. To remove the integration's files too, uninstall it from HACS (or delete `custom_components/anthemav_serial`), then restart Home Assistant.
+
+Settings stored on the processor (trims, compression, front panel brightness) stay as they are. Source names and the other options live in the entry and go with it.
 
 ## Related projects
 
