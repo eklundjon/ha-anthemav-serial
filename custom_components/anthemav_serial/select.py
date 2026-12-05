@@ -110,7 +110,6 @@ class AnthemTunerModeSelect(_AnthemSelectBase):
 
     _available_on_reply = True
 
-    _attr_icon = "mdi:radio"
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:
@@ -152,7 +151,6 @@ class AnthemRecordSourceSelect(_AnthemSelectBase):
 
     _available_on_reply = True
 
-    _attr_icon = "mdi:record-rec"
     _attr_entity_category = EntityCategory.CONFIG
     _attr_entity_registry_enabled_default = False  # niche (record/tape routing)
 
@@ -211,7 +209,6 @@ class AnthemCompressionSelect(_AnthemSelectBase):
 
     _available_on_reply = True
 
-    _attr_icon = "mdi:arrow-collapse-vertical"
 
     _POWER_OFF = frozenset({"P1P0", ZONE_OFF_TEXT[ZONE_MAIN], "Unit Off"})
     _RE = re.compile(r"^P1C([012])$")
@@ -269,7 +266,6 @@ class AnthemBrightnessSelect(_AnthemSelectBase, RestoreEntity):
     last set value is restored across restarts rather than coming up unknown.
     """
 
-    _attr_icon = "mdi:brightness-6"
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, client: AnthemClient, entry: ConfigEntry) -> None:

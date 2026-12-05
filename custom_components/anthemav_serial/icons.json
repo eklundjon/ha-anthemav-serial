@@ -1,0 +1,49 @@
+{
+  "entity": {
+    "number": {
+      "hp_volume": { "default": "mdi:headphones" },
+      "hp_bass": { "default": "mdi:headphones" },
+      "hp_treble": { "default": "mdi:headphones" },
+      "hp_balance": { "default": "mdi:headphones" },
+      "bass": { "default": "mdi:tune-vertical" },
+      "treble": { "default": "mdi:tune-vertical" },
+      "balance": { "default": "mdi:tune-vertical" },
+      "level_front": { "default": "mdi:speaker" },
+      "level_center": { "default": "mdi:speaker" },
+      "level_surround": { "default": "mdi:speaker" },
+      "level_back": { "default": "mdi:speaker" },
+      "level_sub": { "default": "mdi:speaker" },
+      "level_lfe": { "default": "mdi:speaker" },
+      "bass_front": { "default": "mdi:tune-vertical" },
+      "bass_center": { "default": "mdi:tune-vertical" },
+      "bass_surround": { "default": "mdi:tune-vertical" },
+      "bass_back": { "default": "mdi:tune-vertical" },
+      "treble_front": { "default": "mdi:tune-vertical" },
+      "treble_center": { "default": "mdi:tune-vertical" },
+      "treble_surround": { "default": "mdi:tune-vertical" },
+      "treble_back": { "default": "mdi:tune-vertical" },
+      "balance_front": { "default": "mdi:tune-vertical" },
+      "balance_surround": { "default": "mdi:tune-vertical" },
+      "balance_back": { "default": "mdi:tune-vertical" }
+    },
+    "select": {
+      "tuner_mode": { "default": "mdi:radio" },
+      "record_output": { "default": "mdi:record-rec" },
+      "compression": { "default": "mdi:arrow-collapse-vertical" },
+      "panel_brightness": { "default": "mdi:brightness-6" }
+    },
+    "switch": {
+      "tone_defeat": { "default": "mdi:tune-vertical" },
+      "panel_lock": {
+        "default": "mdi:lock",
+        "state": { "off": "mdi:lock-open-variant" }
+      },
+      "auto_timers": { "default": "mdi:timer-cog-outline" },
+      "headphone_mute": {
+        "default": "mdi:headphones-off",
+        "state": { "off": "mdi:headphones" }
+      },
+      "trigger": { "default": "mdi:flash" }
+    }
+  }
+}
