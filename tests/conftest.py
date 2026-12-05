@@ -89,6 +89,7 @@ def mock_client():
     # coroutine warning from the AsyncMock send.
     client.request_query = MagicMock(side_effect=lambda cmd: client.send(cmd).close())
     client.query_one = AsyncMock(return_value=None)
+    client.wait_ready = AsyncMock()  # no power-up hold in progress
     client._on_message = None
     client._on_connection_lost = None
     client._on_connection_restored = None

@@ -1,6 +1,7 @@
 """Tests for AnthemZoneEntity and AnthemTunerEntity."""
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import patch
 
 import pytest
@@ -326,6 +327,30 @@ async def test_zone_extra_attr_enum_resolved(hass, setup_integration):
 
     state = hass.states.get(zone_entity_id(hass, ZONE_MAIN))
     assert state.attributes.get("decoder") == "Dolby Digital"
+
+
+async def test_extra_attr_burst_waits_out_a_power_up_hold(hass, setup_integration):
+    """The burst goes straight to the unit, so it waits at the client's
+    power-up gate like the paced queries."""
+    _, mock_client = setup_integration
+    gate = asyncio.Event()
+
+    async def wait_ready():
+        await gate.wait()
+
+    mock_client.wait_ready = wait_ready
+    mock_client.send.reset_mock()
+    mock_client._on_message("P1P1")
+    # Not async_block_till_done: it would wait for the burst, held at the gate.
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert not any(";" in c.args[0] for c in mock_client.send.call_args_list)
+
+    gate.set()
+    await hass.async_block_till_done()
+    batches = [c.args[0] for c in mock_client.send.call_args_list if ";" in c.args[0]]
+    assert batches[0] == "P1D?;P1DF?;P1DS?;P1Q?;P1A?"
+    assert batches[-1] == "P1EMD?;P1EMG?;P1ER?;P1EN?"
 
 
 async def test_zone_trim_messages_recognized_not_exposed(hass, setup_integration, caplog):
