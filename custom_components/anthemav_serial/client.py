@@ -23,6 +23,28 @@ RECONNECT_MAX_DELAY = 60
 # transports raise OSError, but serialx's esphome:// transport translates
 # aioesphomeapi's errors into serialx.SerialException, which is not an OSError.
 CONNECTION_ERRORS = (OSError, TimeoutError, serialx.SerialException)
+# aioesphomeapi's errors for an encryption key the ESPHome device won't take:
+# wrong, missing, or sent to a device without encryption. serialx wraps them in
+# SerialException and keeps them as the cause. Matched by name, because
+# aioesphomeapi is only installed with Home Assistant 2026.5 and later.
+_ESPHOME_KEY_ERRORS = frozenset({
+    "InvalidAuthAPIError",
+    "InvalidEncryptionKeyAPIError",
+    "RequiresEncryptionAPIError",
+    "EncryptionPlaintextAPIError",
+})
+
+
+def is_key_error(err: BaseException) -> bool:
+    """True if a connection failed because the ESPHome device refused the key."""
+    seen: set[int] = set()
+    current: BaseException | None = err
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if any(cls.__name__ in _ESPHOME_KEY_ERRORS for cls in type(current).__mro__):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
 # Seconds between paced state queries. The device's incoming buffer is only 64
 # bytes (protocol note 10: "allow time for processing"), so a burst of per-entity
 # re-queries on startup / power-on is spaced out rather than fired all at once.
@@ -101,6 +123,9 @@ class AnthemClient:
         # that fires after teardown can't leave a transport behind.
         self._stopped = False
         self.last_command: str = ""
+        # Called once per outage when a reconnect fails on the ESPHome key, so
+        # the entry can ask for a new one (reauth).
+        self.on_key_rejected: Callable[[], None] | None = None
         # Each pending query is a (matcher, future) pair. The first received
         # message for which matcher(message) is True resolves the future.
         self._pending_queries: list[tuple[Callable[[str], bool], asyncio.Future[str]]] = []
@@ -350,6 +375,7 @@ class AnthemClient:
             self._reader = None
         delay = RECONNECT_DELAY
         attempt = 0
+        key_reported = False
         while self._running:
             try:
                 await self.connect()
@@ -364,6 +390,9 @@ class AnthemClient:
                     "Reconnect to %s failed (attempt %d): %s; retrying in %ds",
                     self.display_url, attempt, err, delay,
                 )
+                if not key_reported and self.on_key_rejected and is_key_error(err):
+                    key_reported = True
+                    self.on_key_rejected()
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, RECONNECT_MAX_DELAY)
 

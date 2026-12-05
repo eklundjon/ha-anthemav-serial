@@ -33,6 +33,38 @@ ENTRY_DATA = {
 }
 
 
+# aioesphomeapi's errors, by name only: it's not installed in every test venv,
+# and the integration matches its errors by class name.
+class _APIConnectionError(Exception):
+    pass
+
+
+class HandshakeAPIError(_APIConnectionError):
+    pass
+
+
+class InvalidEncryptionKeyAPIError(HandshakeAPIError):
+    pass
+
+
+class EncryptionErrorAPIError(InvalidEncryptionKeyAPIError):
+    pass
+
+
+def esphome_error(cause: Exception):
+    """What serialx's esphome:// transport raises: SerialException, from the
+    aioesphomeapi error."""
+    import serialx
+
+    err = serialx.SerialException(str(cause))
+    err.__cause__ = cause
+    return err
+
+
+def esphome_key_error():
+    return esphome_error(InvalidEncryptionKeyAPIError("Invalid encryption key"))
+
+
 def get_device(hass, identifier: str):
     """The registry device carrying (DOMAIN, identifier), or None.
 

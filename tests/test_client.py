@@ -629,3 +629,45 @@ async def test_power_up_hold_gives_up_after_the_timeout(monkeypatch):
     await asyncio.wait_for(client._query_queue.join(), 1)
     assert _written(writer) == ["P1Q?", "P1?"]
     await _shutdown(client, tasks)
+
+
+# ── ESPHome key errors ───────────────────────────────────────────────────────────
+
+def test_is_key_error_finds_the_aioesphomeapi_cause():
+    from custom_components.anthemav_serial.client import is_key_error
+    from tests.conftest import (
+        EncryptionErrorAPIError,
+        HandshakeAPIError,
+        esphome_error,
+        esphome_key_error,
+    )
+
+    assert is_key_error(esphome_key_error())
+    assert is_key_error(esphome_error(EncryptionErrorAPIError("bad")))  # a subclass
+    assert not is_key_error(esphome_error(HandshakeAPIError("timed out")))
+    assert not is_key_error(serialx.SerialException("Error connecting"))
+    assert not is_key_error(OSError("No route to host"))
+
+
+async def test_reconnect_reports_a_rejected_key_once(monkeypatch):
+    """A key rejected while reconnecting starts reauth once, not every retry."""
+    import custom_components.anthemav_serial.client as client_mod
+    from tests.conftest import esphome_key_error
+
+    monkeypatch.setattr(client_mod, "RECONNECT_DELAY", 0)
+    client = AnthemClient("esphome://proxy.local:6053?key=old", 9600)
+    client._running = True
+    rejected = MagicMock()
+    client.on_key_rejected = rejected
+    attempts = 0
+
+    async def connect():
+        nonlocal attempts
+        attempts += 1
+        if attempts < 4:
+            raise esphome_key_error()
+
+    client.connect = connect
+    await client._reconnect()
+    assert attempts == 4
+    rejected.assert_called_once()
