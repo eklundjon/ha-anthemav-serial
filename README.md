@@ -1,11 +1,13 @@
 # Anthem A/V Gen1 Serial
 
+<!-- ha-marketplace:exclude-start -->
 <img src="custom_components/anthemav_serial/brand/logo.png" alt="Anthem" width="200">
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
 [![Home Assistant 2025.2+](https://img.shields.io/badge/Home%20Assistant-2025.2%2B-blue.svg)](https://www.home-assistant.io)
 [![Release](https://img.shields.io/github/v/release/eklundjon/ha-anthemav-serial)](https://github.com/eklundjon/ha-anthemav-serial/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+<!-- ha-marketplace:exclude-end -->
 
 A Home Assistant integration for Anthem processors and receivers that speak Anthem's first-generation (Gen1) RS-232 protocol: the AVM 20/30/40/50/50v, Statement D1/D2/D2v, and (probably) the MRX x00 receivers. It controls each zone's power, volume, mute, source and sound mode, plus the tuner, headphone output, level and tone trims, and a few processor settings. State is pushed by the device, so nothing polls.
 
@@ -35,11 +37,12 @@ Newer Anthem models (AVM 60, MRX x10 and later) talk over IP and are covered by 
 
 | Model | Why |
 |---|---|
-| AVM 20, AVM 30, AVM 40, AVM 50, Statement D1, Statement D2/D2v | Covered by the same Anthem RS-232 command reference this integration is built from ([docs/protocol_analysis.md](docs/protocol_analysis.md)). The reference notes some features are missing on the AVM 20, AVM 30 and D1, mostly video. |
+| AVM 20, AVM 30, AVM 40, AVM 50, Statement D1, Statement D2/D2v | Covered by the same Anthem RS-232 command reference this integration is built from ([docs/protocol_analysis.md](https://github.com/eklundjon/ha-anthemav-serial/blob/main/docs/protocol_analysis.md)). The reference notes some features are missing on the AVM 20, AVM 30 and D1, mostly video. |
 | MRX 300, MRX 500, MRX 700 | Anthem documents these separately, but [gwendalg/anthem-serial](https://github.com/gwendalg/anthem-serial) drives them with the same Gen1 commands at **115200 baud** with XON/XOFF. Basic zone control will probably work; the extras (tuner, trims, Zone 3) are unknown. |
 
 If you try one of these, a [device support report](https://github.com/eklundjon/ha-anthemav-serial/issues/new?template=device_support.yml) is how it moves to the verified table, whether it works or not. Attach a diagnostics download: it carries the device's identity and how it answered every query at startup, which is usually enough to fix problems without the hardware.
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
 ### Marketplace or HACS
@@ -54,6 +57,7 @@ The button opens this repository in Home Assistant's Marketplace (2026.11 and la
 ### Manual
 
 Copy `custom_components/anthemav_serial` from the [latest release](https://github.com/eklundjon/ha-anthemav-serial/releases) into your configuration's `custom_components/` directory, then restart Home Assistant.
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
@@ -239,6 +243,7 @@ automation:
 
 Bug reports, device reports and pull requests are welcome. Open an issue before anything larger than a small fix.
 
+<!-- ha-marketplace:exclude-start -->
 [docs/architecture.md](docs/architecture.md) covers how the integration is put together, and [docs/protocol_analysis.md](docs/protocol_analysis.md) the RS-232 commands and what's been confirmed on a real device. The `scripts/` probes talk to a live device. They take its address from `ANTHEM_HOST` and `ANTHEM_PORT`, and some change settings, so read one before running it.
 
 ```bash
@@ -247,7 +252,8 @@ python -m venv .venv
 .venv/bin/ruff check .
 .venv/bin/pytest
 ```
+<!-- ha-marketplace:exclude-end -->
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/eklundjon/ha-anthemav-serial/blob/main/LICENSE)
