@@ -1,19 +1,30 @@
 # Test dependencies for the Anthem A/V serial integration.
 #
-# PHACC pins the exact Home Assistant version it was built against. CI pins a
-# specific PHACC (and thus HA) per matrix job: the 2025.2 floor in
-# .github/workflows/test.yaml, and the latest in requirements_ha_latest.txt.
-# This file leaves it unpinned, which locally pulls the latest. Recent PHACC
-# releases need Python 3.14.
+# The Home Assistant test package is NOT listed here: each job installs its own,
+# and it pins the exact Home Assistant version. "HA latest" uses
+# pytest-homeassistant from requirements_ha_latest.txt. The 2025.2 minimum uses
+# pytest-homeassistant-custom-component, pinned as min-phacc in
+# .github/workflows/test.yaml. Listing either one here would make pip replace
+# the job's Home Assistant with that package's (and exit 0 while doing it).
+# Never install both into one environment.
 #
-#     python -m venv .venv
-#     .venv/bin/pip install -r requirements_test.txt
-#     .venv/bin/python -m pytest
+# Latest (Python 3.14.2 or newer):
+#
+#     uv venv --python 3.14 .venv-test
+#     uv pip install --python .venv-test/bin/python \
+#         -r requirements_ha_latest.txt -r requirements_test.txt
+#     .venv-test/bin/python -m pytest
+#
+# Minimum (Python 3.13), with <min-phacc> copied from test.yaml:
+#
+#     uv venv --python 3.13 .venv-min
+#     uv pip install --python .venv-min/bin/python \
+#         "<min-phacc>" -r requirements_test.txt
+#     .venv-min/bin/python -m pytest
 #
 pytest
 pytest-asyncio
 pytest-cov
-pytest-homeassistant-custom-component
 
 # Linter — pinned so local and CI agree. CI's lint job installs this exact pin
 # by reading this file rather than repeating the version, so the two cannot

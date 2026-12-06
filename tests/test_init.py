@@ -98,9 +98,8 @@ async def test_sync_time_sends_correct_day(
 
 async def _setup_with_time_format(hass, mock_client, use_24hr):
     """Set up one entry with a given clock-format option (no update-triggered reload)."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
-
     from tests.conftest import ENTRY_DATA, MOCK_ID, MOCK_MODEL
+    from tests.ha_compat import MockConfigEntry
 
     entry = MockConfigEntry(
         domain=DOMAIN, title=MOCK_MODEL, data=ENTRY_DATA,
@@ -176,9 +175,9 @@ async def test_sync_time_reaches_the_others_when_one_processor_is_down(hass, moc
     """One unreachable processor is reported, after the rest have synced."""
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.setup import async_setup_component
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
     from tests.conftest import ENTRY_DATA
+    from tests.ha_compat import MockConfigEntry
 
     # The action only; the entries are added afterwards so they aren't set up.
     assert await async_setup_component(hass, DOMAIN, {})
@@ -211,9 +210,8 @@ async def test_sync_time_reaches_the_others_when_one_processor_is_down(hass, moc
 # ── Identity refresh at setup ──────────────────────────────────────────────────
 
 async def _setup_with_identity(hass, mock_client, *, title, model, sw_version, reply):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
-
     from tests.conftest import ENTRY_DATA, MOCK_ID
+    from tests.ha_compat import MockConfigEntry
 
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -304,9 +302,8 @@ async def test_setup_stops_the_client_when_it_fails_after_connecting(
 
 async def test_retry_message_hides_the_esphome_key(hass):
     """The ConfigEntryNotReady text is shown in the UI; it must not carry ?key=."""
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
-
     from tests.conftest import ENTRY_DATA, MOCK_ID
+    from tests.ha_compat import MockConfigEntry
 
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -330,9 +327,9 @@ async def test_retry_message_hides_the_esphome_key(hass):
 
 async def test_a_rejected_esphome_key_starts_reauth(hass):
     from homeassistant.config_entries import SOURCE_REAUTH
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
     from tests.conftest import ENTRY_DATA, MOCK_ID, esphome_key_error
+    from tests.ha_compat import MockConfigEntry
 
     entry = MockConfigEntry(
         domain=DOMAIN,

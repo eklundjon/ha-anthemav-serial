@@ -7,7 +7,6 @@ from unittest.mock import patch
 import pytest
 from homeassistant.components.media_player import MediaPlayerEntityFeature, MediaPlayerState
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.anthemav_serial.const import (
     DOMAIN,
@@ -19,6 +18,7 @@ from custom_components.anthemav_serial.const import (
     ZONE_MAIN,
 )
 from tests.conftest import ENTRY_DATA, MOCK_ID, MOCK_MODEL
+from tests.ha_compat import MockConfigEntry
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -873,7 +873,8 @@ async def test_tuner_seek_asks_for_the_station_once_it_settles(hass, setup_integ
     from datetime import timedelta
 
     from homeassistant.util import dt as dt_util
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    from tests.ha_compat import async_fire_time_changed
 
     _, mock_client = setup_integration
     entity_id = await _tuner_ready(hass, mock_client)

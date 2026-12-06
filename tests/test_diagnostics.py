@@ -5,10 +5,10 @@ import json
 from unittest.mock import AsyncMock
 
 import serialx
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.anthemav_serial.diagnostics import async_get_config_entry_diagnostics
 from tests.conftest import ENTRY_DATA, MOCK_HOST, MOCK_ID, MOCK_IDENTITY, MOCK_MODEL
+from tests.ha_compat import MockConfigEntry
 
 TRAFFIC = {"startup": ["    0.012 > P1?", "    0.030 < P1P0"], "recent": []}
 

@@ -10,9 +10,8 @@ import pytest
 # Make custom_components importable from the config directory.
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-
 from custom_components.anthemav_serial.const import DOMAIN
+from tests.ha_compat import MockConfigEntry
 
 # ── Constants ──────────────────────────────────────────────────────────────────
 

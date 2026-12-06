@@ -70,10 +70,10 @@ async def test_record_source_set_to_a_hidden_input_is_unknown(hass, mock_client)
     from unittest.mock import patch
 
     from homeassistant.helpers import entity_registry as er
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
     from custom_components.anthemav_serial.const import DOMAIN
     from tests.conftest import ENTRY_DATA, MOCK_MODEL
+    from tests.ha_compat import MockConfigEntry
 
     entry = MockConfigEntry(
         domain=DOMAIN, title=MOCK_MODEL, data=ENTRY_DATA,
@@ -188,7 +188,8 @@ async def test_brightness_restores_last_state(hass, config_entry, mock_client):
     from unittest.mock import patch
 
     from homeassistant.core import State
-    from pytest_homeassistant_custom_component.common import mock_restore_cache
+
+    from tests.ha_compat import mock_restore_cache
 
     mock_restore_cache(hass, [State("select.avm_50v_front_panel_brightness", "Medium")])
     with (
