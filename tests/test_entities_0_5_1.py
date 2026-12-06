@@ -6,10 +6,10 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import async_get_platforms
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.anthemav_serial.const import DOMAIN, VOLUME_MAX, ZONE23_VOLUME_MIN
 from tests.conftest import ENTRY_DATA, MOCK_ID, MOCK_MODEL
+from tests.ha_compat import MockConfigEntry
 
 
 def _eid(hass, unique_id: str) -> str:

@@ -4,10 +4,10 @@ from __future__ import annotations
 from unittest.mock import patch
 
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.anthemav_serial.const import DOMAIN, ZONE_MAIN
 from tests.conftest import ENTRY_DATA, MOCK_ID, MOCK_MODEL
+from tests.ha_compat import MockConfigEntry
 
 
 async def _setup_with_options(hass, mock_client, options):
@@ -312,7 +312,8 @@ async def test_panel_lock_restores_last_state(
     hass, config_entry, mock_client, _enable_default_disabled
 ):
     from homeassistant.core import State
-    from pytest_homeassistant_custom_component.common import mock_restore_cache
+
+    from tests.ha_compat import mock_restore_cache
 
     mock_restore_cache(hass, [State("switch.avm_50v_front_panel_lock", "on")])
     with (
@@ -325,7 +326,8 @@ async def test_panel_lock_restores_last_state(
 
 async def test_trigger_restores_last_state(hass, mock_client):
     from homeassistant.core import State
-    from pytest_homeassistant_custom_component.common import mock_restore_cache
+
+    from tests.ha_compat import mock_restore_cache
 
     mock_restore_cache(hass, [State("switch.avm_50v_trigger_1", "on")])
     await _setup_with_options(hass, mock_client, {"trigger_control": True})

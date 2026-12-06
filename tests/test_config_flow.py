@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 import serialx
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.anthemav_serial.config_flow import (
     _async_esphome_supported,
@@ -33,6 +32,7 @@ from tests.conftest import (
     MOCK_SW_VERSION,
     MOCK_URL,
 )
+from tests.ha_compat import MockConfigEntry
 
 # ── Config flow (user step) ────────────────────────────────────────────────────
 
