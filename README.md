@@ -3,7 +3,7 @@
 <!-- ha-marketplace:exclude-start -->
 <img src="custom_components/anthemav_serial/brand/logo.png" alt="Anthem" width="200">
 
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
+[![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://hacs.xyz)
 [![Home Assistant 2025.2+](https://img.shields.io/badge/Home%20Assistant-2025.2%2B-blue.svg)](https://www.home-assistant.io)
 [![Release](https://img.shields.io/github/v/release/eklundjon/ha-anthemav-serial)](https://github.com/eklundjon/ha-anthemav-serial/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -49,7 +49,7 @@ If you try one of these, a [device support report](https://github.com/eklundjon/
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=eklundjon&repository=ha-anthemav-serial&category=integration)
 
-The button opens this repository in Home Assistant's Marketplace (2026.11 and later) or in HACS (earlier versions). Until it's in the default catalog, add it as a custom repository: `https://github.com/eklundjon/ha-anthemav-serial`, category **Integration**. Then download it.
+The button opens this repository in Home Assistant's Marketplace (2026.11 and later) or in HACS (earlier versions). It's in the default catalog, so searching there for **Anthem A/V Gen1 Serial** finds it too. Then download it.
 
 - On 2026.11 and later, a first install needs no restart. If an update does, the Marketplace raises a Repairs item.
 - With HACS on earlier versions, restart Home Assistant after downloading.
@@ -316,7 +316,7 @@ For a whole-house party, `follow_main` on Zone 2's remote makes it play whatever
 
 1. If the trigger control [option](#options) is on, turn it off first. That hands the triggers back to the processor; deleting the entry with it on leaves them under RS-232 control, cut off from their on/off conditions.
 2. Settings → Devices & services → Anthem A/V Gen1 Serial, then ⋮ on the entry → **Delete**. That removes its devices and entities.
-3. To remove the integration's files too, uninstall it from HACS (or delete `custom_components/anthemav_serial`), then restart Home Assistant.
+3. To remove the integration's files too, uninstall it from the Marketplace or HACS (or delete `custom_components/anthemav_serial`), then restart Home Assistant.
 
 Settings stored on the processor (trims, compression, front panel brightness) stay as they are. Source names and the other options live in the entry and go with it.
 
