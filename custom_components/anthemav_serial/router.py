@@ -40,8 +40,12 @@ class MessageRouter:
         elif message in _ERROR_MESSAGES:
             # "Already in use" = the selected source's digital input is assigned
             # to another source (input conflict); the command didn't fully apply.
+            # The error names no command, and replies can trail the sends (a
+            # power-up hold, a queued burst), so the last command sent is only
+            # a lead: it was once P1EMD?... when P1ES? was the one refused.
             _LOGGER.warning(
-                "Device returned %r (last sent: %r)", message, self._client.last_command
+                "Device returned %r (most recent command sent: %r, which may not be the cause)",
+                message, self._client.last_command,
             )
         async_dispatcher_send(self._hass, self._message_signal, message)
 

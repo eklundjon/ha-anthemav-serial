@@ -39,10 +39,13 @@ async def test_dispatch_broadcasts_message(hass):
     assert seen == ["P1P1"]
 
 
-async def test_error_message_logs_last_command(hass, caplog):
+async def test_error_message_names_last_command_as_a_lead(hass, caplog):
+    """The last command sent is logged, but not as the certain culprit:
+    replies can trail the sends."""
     with caplog.at_level(logging.WARNING):
         _make_router(hass).dispatch("Invalid Command")
     assert "P1P?" in caplog.text
+    assert "may not be the cause" in caplog.text
 
 
 async def test_connection_lost_dispatches_false(hass):
