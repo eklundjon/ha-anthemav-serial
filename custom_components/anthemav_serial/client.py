@@ -129,7 +129,8 @@ class AnthemClient:
         # Each pending query is a (matcher, future) pair. The first received
         # message for which matcher(message) is True resolves the future.
         self._pending_queries: list[tuple[Callable[[str], bool], asyncio.Future[str]]] = []
-        self._traffic_t0: float | None = None
+        # Reset by start(); set here too so lines recorded before it have a base.
+        self._traffic_t0 = time.monotonic()
         self._traffic_startup: list[str] = []
         self._traffic_recent: deque[str] = deque(maxlen=TRAFFIC_RECENT_LINES)
 
@@ -217,8 +218,7 @@ class AnthemClient:
 
     def _record(self, direction: str, line: str) -> None:
         """Keep a protocol line for diagnostics, as "<seconds since start> <dir> <line>"."""
-        t0 = self._traffic_t0 if self._traffic_t0 is not None else time.monotonic()
-        entry = f"{time.monotonic() - t0:9.3f} {direction} {line}"
+        entry = f"{time.monotonic() - self._traffic_t0:9.3f} {direction} {line}"
         if len(self._traffic_startup) < TRAFFIC_STARTUP_LINES:
             self._traffic_startup.append(entry)
         else:
@@ -250,12 +250,11 @@ class AnthemClient:
         self._pending_queries.append(entry)
         try:
             await self.send(command)
-            return await asyncio.wait_for(asyncio.shield(fut), timeout=timeout)
+            return await asyncio.wait_for(fut, timeout=timeout)
         except TimeoutError:
             return None
         finally:
-            if entry in self._pending_queries:
-                self._pending_queries.remove(entry)
+            self._pending_queries.remove(entry)
 
     def request_query(self, command: str) -> None:
         """Enqueue a state query to be sent paced (one per QUERY_INTERVAL).
@@ -381,8 +380,6 @@ class AnthemClient:
                 await self.connect()
                 _LOGGER.info("Reconnected to %s", self.display_url)
                 return
-            except asyncio.CancelledError:
-                raise
             except Exception as err:  # noqa: BLE001
                 attempt += 1
                 log = _LOGGER.warning if attempt == 1 else _LOGGER.debug
@@ -417,14 +414,12 @@ class AnthemClient:
                             fut.set_result(message)
                     self._track_power(message)
                     self._on_message(message)
-            except asyncio.CancelledError:
-                # Propagate so the supervisor task actually dies when cancelled
-                # (e.g. on HA shutdown, which cancels the task without setting
-                # _running=False). Swallowing it left _supervise reconnecting
-                # forever — an unkillable task that segfaulted at interpreter
-                # teardown while still holding the socket transport.
-                raise
             except Exception as err:  # noqa: BLE001
+                # CancelledError is a BaseException, so it passes this and the
+                # supervisor task dies when cancelled (e.g. on HA shutdown, which
+                # cancels it without setting _running=False). Swallowing it once
+                # left _supervise reconnecting forever: an unkillable task that
+                # segfaulted at interpreter teardown, still holding the socket.
                 _LOGGER.error("Error reading from %s: %s", self.display_url, err)
                 break
 

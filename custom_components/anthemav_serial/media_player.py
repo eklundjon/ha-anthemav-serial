@@ -107,7 +107,6 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
             self._vol_min, self._vol_max = floor, VOLUME_MAX
 
         self._attr_available = False
-        self._extra_attr_query_active = False
         self._extra_attr_task: asyncio.Task | None = None
         self._attr_state: MediaPlayerState | None = None
         self._attr_volume_level: float | None = None
@@ -184,8 +183,6 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
 
     def request_refresh(self) -> None:
         """(Re)request current state. Called on startup and after a reconnect."""
-        if not self.hass:
-            return
         # Power only: a zone that's on answers P{z}P1, which queries the rest
         # (P{z}?); one that's off has nothing more to report.
         self._client.request_query(f"P{self.zone}P?")
@@ -207,38 +204,31 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
 
         Each zone waits zone*2 seconds so all three don't flood the device at once.
         The device's 64-byte incoming buffer overflows if multiple zones query
-        simultaneously. A per-zone guard prevents overlapping bursts when both
-        startup and a power-on message trigger a query at once.
+        simultaneously. _start_extra_attr_query runs one burst at a time, so
+        startup and a power-on message arriving together don't overlap.
         """
-        if self._extra_attr_query_active:
-            _LOGGER.debug("Zone %s: extra-attr query already in flight — skipping", self.zone)
+        await asyncio.sleep(self.zone * EXTRA_ATTR_ZONE_STAGGER)
+        # Sent straight to the unit, not through the paced queue, so wait
+        # out a power-up hold here too: queries sent during one get lost.
+        await self._client.wait_ready()
+        if self._attr_state != MediaPlayerState.ON:
+            _LOGGER.debug("Zone %s is off — skipping extra attr queries", self.zone)
             return
-        self._extra_attr_query_active = True
-        try:
-            await asyncio.sleep(self.zone * EXTRA_ATTR_ZONE_STAGGER)
-            # Sent straight to the unit, not through the paced queue, so wait
-            # out a power-up hold here too: queries sent during one get lost.
-            await self._client.wait_ready()
-            if self._attr_state != MediaPlayerState.ON:
-                _LOGGER.debug("Zone %s is off — skipping extra attr queries", self.zone)
+        suffixes = [
+            suffix for _, suffix, _, _ in ZONE_EXTRA_ATTRS
+            if self.zone == ZONE_MAIN or suffix not in ZONE_1_ONLY_QUERY_SUFFIXES
+        ]
+        # Paced here rather than through request_query: each send is a batch
+        # of five, and the 0.5 s gap keeps the 64-byte buffer from overflowing.
+        for i in range(0, len(suffixes), 5):
+            batch = ";".join(f"P{self.zone}{s}?" for s in suffixes[i:i + 5])
+            try:
+                await self._client.send(batch)
+            except CONNECTION_ERRORS as err:
+                # The connection dropped; reconnecting re-runs this burst.
+                _LOGGER.debug("Zone %s: extra-attr query stopped: %s", self.zone, err)
                 return
-            suffixes = [
-                suffix for _, suffix, _, _ in ZONE_EXTRA_ATTRS
-                if self.zone == ZONE_MAIN or suffix not in ZONE_1_ONLY_QUERY_SUFFIXES
-            ]
-            # Paced here rather than through request_query: each send is a batch
-            # of five, and the 0.5 s gap keeps the 64-byte buffer from overflowing.
-            for i in range(0, len(suffixes), 5):
-                batch = ";".join(f"P{self.zone}{s}?" for s in suffixes[i:i + 5])
-                try:
-                    await self._client.send(batch)
-                except CONNECTION_ERRORS as err:
-                    # The connection dropped; reconnecting re-runs this burst.
-                    _LOGGER.debug("Zone %s: extra-attr query stopped: %s", self.zone, err)
-                    return
-                await asyncio.sleep(EXTRA_ATTR_BATCH_GAP)
-        finally:
-            self._extra_attr_query_active = False
+            await asyncio.sleep(EXTRA_ATTR_BATCH_GAP)
 
     def _scale_volume(self, db: float) -> float:
         """Map a device dB level to the 0–1 HA volume scale (configured range)."""
@@ -269,7 +259,7 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
             )
             self._attr_available = True
             changed = True
-            if m.group(1) == "1" and self.hass:
+            if m.group(1) == "1":
                 self._client.request_query(f"P{z}?")
                 self._start_extra_attr_query()
 
@@ -355,7 +345,7 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
                 self._attr_sound_mode = desired
                 changed = True
 
-        if changed and self.hass:
+        if changed:
             self.async_write_ha_state()
         elif not changed and not recognized:
             _LOGGER.warning("Zone %s: unrecognized message %r", self.zone, message)
@@ -366,8 +356,7 @@ class AnthemZoneEntity(AnthemEntity, MediaPlayerEntity):
 
     def mark_unavailable(self) -> None:
         self._attr_available = False
-        if self.hass:
-            self.async_write_ha_state()
+        self.async_write_ha_state()
 
     # --- Commands ---
 
@@ -507,7 +496,7 @@ class AnthemTunerEntity(AnthemEntity, MediaPlayerEntity):
         changed = new_state != self._attr_state or not self._attr_available
         self._attr_available = True
         self._attr_state = new_state
-        if changed and self.hass:
+        if changed:
             self.async_write_ha_state()
 
     @property
@@ -546,9 +535,8 @@ class AnthemTunerEntity(AnthemEntity, MediaPlayerEntity):
     def request_refresh(self) -> None:
         """(Re)query the tuner mode and current station. Called on startup and
         after a reconnect."""
-        if self.hass:
-            self._client.request_query("TH?")
-            self._client.request_query("TT?")
+        self._client.request_query("TH?")
+        self._client.request_query("TT?")
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -572,13 +560,11 @@ class AnthemTunerEntity(AnthemEntity, MediaPlayerEntity):
             _LOGGER.warning("Tuner: unrecognized message %r", message)
             return
 
-        if self.hass:
-            self.async_write_ha_state()
+        self.async_write_ha_state()
 
     def mark_unavailable(self) -> None:
         self._attr_available = False
-        if self.hass:
-            self.async_write_ha_state()
+        self.async_write_ha_state()
 
     async def async_media_next_track(self) -> None:
         await self._async_send("T+")

@@ -89,7 +89,7 @@ async def test_balance_set_rounds_to_step(hass, setup_integration):
     _, mock_client = setup_integration
     await _report(hass, mock_client, "HL+0.0")
     mock_client.send.reset_mock()
-    await _set(hass, _eid(hass, f"{MOCK_ID}_hp_balance"), 2.5)
+    await _set(hass, _eid(hass, f"{MOCK_ID}_hp_balance"), 2.1)  # step is 1.25
     mock_client.send.assert_called_once_with("HL+2.50")
 
 
@@ -191,7 +191,7 @@ async def test_zone2_balance_set_rounds_to_step(hass, setup_integration):
     mock_client._on_message("P2L+0.0")  # available first
     await hass.async_block_till_done()
     mock_client.send.reset_mock()
-    await _set(hass, _eid(hass, f"{MOCK_ID}_zone2_balance"), 2.5)
+    await _set(hass, _eid(hass, f"{MOCK_ID}_zone2_balance"), 2.1)  # step is 1.25
     mock_client.send.assert_called_once_with("P2L+2.50")
 
 

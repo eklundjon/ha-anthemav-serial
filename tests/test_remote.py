@@ -192,7 +192,9 @@ async def test_turn_off_sends_power_off(hass, setup_integration):
 async def test_remote_queries_power_on_add(hass, setup_integration):
     _, mock_client = setup_integration
     sent = [c.args[0] for c in mock_client.send.call_args_list if c.args]
-    assert "P1P?" in sent
+    # Once each from this remote, the Main media player and the Main message
+    # entity: a count, because "in sent" stays true if any one stops asking.
+    assert sent.count("P1P?") == 3
 
 
 async def test_remote_reflects_power_push(hass, setup_integration):

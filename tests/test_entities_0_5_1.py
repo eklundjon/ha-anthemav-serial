@@ -30,10 +30,16 @@ async def test_no_entity_polls(hass, setup_integration):
     assert [e.entity_id for e in entities if e.should_poll] == []
 
 
-async def test_every_translation_key_has_a_name(hass, config_entry, mock_client):
-    """A key missing from en.json leaves the entity with no name at all."""
+async def test_every_translation_key_has_a_name(hass, mock_client):
+    """A key missing from en.json leaves the entity with no name at all.
+
+    Read from the entity registry: a platform's entity list leaves out the
+    disabled-by-default ones, which still need a name for when they're enabled.
+    """
     import json
     from pathlib import Path
+
+    from homeassistant.helpers import entity_registry as er
 
     import custom_components.anthemav_serial as integration
 
@@ -51,8 +57,9 @@ async def test_every_translation_key_has_a_name(hass, config_entry, mock_client)
     names = json.loads(
         (Path(integration.__file__).parent / "translations" / "en.json").read_text()
     )["entity"]
-    entities = [e for p in async_get_platforms(hass, DOMAIN) for e in p.entities.values()]
-    keyed = [(e.platform.domain, e.translation_key) for e in entities if e.translation_key]
+    entries = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    assert any(e.disabled_by for e in entries)
+    keyed = [(e.domain, e.translation_key) for e in entries if e.translation_key]
     assert keyed
     assert [k for k in keyed if k[1] not in names.get(k[0], {})] == []
 
