@@ -54,12 +54,19 @@ async def test_connect_opens_connection():
 
 
 async def test_connect_timeout_raises():
+    """A gateway that accepts but never completes the open times out."""
+    async def hang(**_):
+        await asyncio.Event().wait()
+
     client = AnthemClient("socket://host:14000", 9600, on_message=lambda _: None)
-    with (
-        patch("serialx.open_serial_connection", AsyncMock(side_effect=TimeoutError)),
-        pytest.raises(TimeoutError),
-    ):
-        await client.connect()
+    # The outer limit turns a missing connect timeout into a failure, not a hang.
+    async with asyncio.timeout(1):
+        with (
+            patch("serialx.open_serial_connection", hang),
+            patch("custom_components.anthemav_serial.client.CONNECT_TIMEOUT", 0.01),
+            pytest.raises(TimeoutError),
+        ):
+            await client.connect()
 
 
 # ── send ───────────────────────────────────────────────────────────────────────
@@ -129,14 +136,21 @@ async def test_listen_calls_on_connection_lost_on_eof():
 
 
 async def test_listen_does_not_call_on_connection_lost_when_stopped():
-    """If _running is False (clean stop), on_connection_lost must not fire."""
+    """A drop that arrives during a clean stop must not fire on_connection_lost."""
     lost = []
-    reader, writer = _make_stream(lines=[b""])
+    reader, writer = _make_stream()
     client = await _connected_client(
         reader, writer, on_connection_lost=lambda: lost.append(True)
     )
-    client._running = False
+
+    async def stop_then_eof():
+        client._running = False  # stop() lands while the read is pending
+        return b""
+
+    reader.readline = AsyncMock(side_effect=stop_then_eof)
+    client._running = True
     await client._listen()
+    reader.readline.assert_awaited_once()
     assert lost == []
 
 

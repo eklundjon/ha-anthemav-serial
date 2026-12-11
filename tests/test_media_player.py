@@ -813,7 +813,10 @@ async def test_tuner_mode_attribute_parsed(hass, setup_integration):
 
 async def test_tuner_queries_mode_on_added_to_hass(hass, setup_integration):
     _, mock_client = setup_integration
-    assert any(call.args == ("TH?",) for call in mock_client.send.call_args_list)
+    sent = [c.args[0] for c in mock_client.send.call_args_list if c.args]
+    # Once each from this entity and the tuner mode select: a count, because
+    # "in sent" stays true if either one stops asking.
+    assert sent.count("TH?") == 2
 
 
 async def test_tuner_next_track_sends_command(hass, setup_integration):

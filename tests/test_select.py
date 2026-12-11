@@ -34,7 +34,9 @@ async def test_select_entities_created(hass, setup_integration):
 async def test_tuner_mode_queries_on_add(hass, setup_integration):
     _, mock_client = setup_integration
     sent = [c.args[0] for c in mock_client.send.call_args_list if c.args]
-    assert "TH?" in sent
+    # Once each from this select and the tuner media player: a count, because
+    # "in sent" stays true if either one stops asking.
+    assert sent.count("TH?") == 2
 
 
 async def test_tuner_mode_reflects_push(hass, setup_integration):
