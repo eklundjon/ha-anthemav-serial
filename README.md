@@ -334,10 +334,10 @@ Bug reports, device reports and pull requests are welcome. Open an issue before 
 [docs/architecture.md](docs/architecture.md) covers how the integration is put together, and [docs/protocol_analysis.md](docs/protocol_analysis.md) the RS-232 commands and what's been confirmed on a real device. The `scripts/` probes talk to a live device. They take its address from `ANTHEM_HOST` and `ANTHEM_PORT`, and some change settings, so read one before running it.
 
 ```bash
-python -m venv .venv
-.venv/bin/pip install -r requirements_test.txt
-.venv/bin/ruff check .
-.venv/bin/pytest
+uv venv --python 3.14 .venv-test
+uv pip install --python .venv-test/bin/python -r requirements_ha_latest.txt -r requirements_test.txt
+.venv-test/bin/ruff check .
+.venv-test/bin/python -m pytest
 ```
 <!-- ha-marketplace:exclude-end -->
 
